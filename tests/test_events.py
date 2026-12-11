@@ -9,6 +9,20 @@ from fastapi.testclient import TestClient
 from backend.main import app
 
 
+def _register_and_log_in(client, email, *, admin_database_path=None):
+    credentials = {"email": email, "password": token_urlsafe(24)}
+    registration = client.post("/api/auth/register", json=credentials)
+    assert registration.status_code == status.HTTP_201_CREATED
+
+    if admin_database_path is not None:
+        with closing(sqlite3.connect(admin_database_path)) as connection, connection:
+            connection.execute("UPDATE users SET role = ? WHERE email = ?", ("admin", email))
+
+    login = client.post("/api/auth/login", json=credentials)
+    assert login.status_code == status.HTTP_200_OK
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
 def test_list_events_requires_authentication():
     with TestClient(app) as client:
         response = client.get("/api/events")
@@ -19,7 +33,6 @@ def test_list_events_requires_authentication():
 def test_regular_user_cannot_create_event(tmp_path, monkeypatch):
     database_path = tmp_path / "tickets.sqlite3"
     monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
-    credentials = {"email": "regular-fan@example.com", "password": token_urlsafe(24)}
     starts_at = datetime.now(UTC) + timedelta(days=7)
     event = {
         "event_code": "EVT-REGULAR-001",
@@ -32,16 +45,8 @@ def test_regular_user_cannot_create_event(tmp_path, monkeypatch):
     }
 
     with TestClient(app) as client:
-        registration = client.post("/api/auth/register", json=credentials)
-        assert registration.status_code == status.HTTP_201_CREATED
-
-        login = client.post("/api/auth/login", json=credentials)
-        assert login.status_code == status.HTTP_200_OK
-        access_token = login.json()["access_token"]
-
-        response = client.post(
-            "/api/events", headers={"Authorization": f"Bearer {access_token}"}, json=event
-        )
+        headers = _register_and_log_in(client, "regular-fan@example.com")
+        response = client.post("/api/events", headers=headers, json=event)
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -49,7 +54,6 @@ def test_regular_user_cannot_create_event(tmp_path, monkeypatch):
 def test_admin_can_create_and_persist_event(tmp_path, monkeypatch):
     database_path = tmp_path / "tickets.sqlite3"
     monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
-    credentials = {"email": "event-organizer@example.com", "password": token_urlsafe(24)}
     starts_at = datetime.now(UTC) + timedelta(days=7)
     event = {
         "event_code": "EVT-ADMIN-001",
@@ -62,22 +66,10 @@ def test_admin_can_create_and_persist_event(tmp_path, monkeypatch):
     }
 
     with TestClient(app) as client:
-        registration = client.post("/api/auth/register", json=credentials)
-        assert registration.status_code == status.HTTP_201_CREATED
-
-        with closing(sqlite3.connect(database_path)) as connection:
-            connection.execute(
-                "UPDATE users SET role = ? WHERE email = ?", ("admin", credentials["email"])
-            )
-            connection.commit()
-
-        login = client.post("/api/auth/login", json=credentials)
-        assert login.status_code == status.HTTP_200_OK
-        access_token = login.json()["access_token"]
-
-        response = client.post(
-            "/api/events", headers={"Authorization": f"Bearer {access_token}"}, json=event
+        headers = _register_and_log_in(
+            client, "event-organizer@example.com", admin_database_path=database_path
         )
+        response = client.post("/api/events", headers=headers, json=event)
 
     assert response.status_code == status.HTTP_201_CREATED
     body = response.json()
@@ -92,3 +84,53 @@ def test_admin_can_create_and_persist_event(tmp_path, monkeypatch):
 
     assert len(rows) == 1
     assert rows[0] == (event["event_code"], event["name"], event["seats_available"])
+
+
+def test_list_events_returns_only_upcoming_events(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    now = datetime.now(UTC)
+    event_fields = {
+        "venue": "Maple Hall",
+        "category": "music",
+        "ticket_price": 25.50,
+        "seats_available": 30,
+    }
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "listing-admin@example.com", admin_database_path=database_path
+        )
+        future_event = client.post(
+            "/api/events",
+            headers=admin_headers,
+            json={
+                **event_fields,
+                "event_code": "FUTURE-01",
+                "name": "Tomorrow's Jazz",
+                "starts_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        assert future_event.status_code == status.HTTP_201_CREATED
+        future_event_id = future_event.json()["id"]
+
+        past_event = client.post(
+            "/api/events",
+            headers=admin_headers,
+            json={
+                **event_fields,
+                "event_code": "PAST-01",
+                "name": "Yesterday's Jazz",
+                "starts_at": (now - timedelta(days=1)).isoformat(),
+            },
+        )
+        assert past_event.status_code == status.HTTP_201_CREATED
+
+        user_headers = _register_and_log_in(client, "listing-fan@example.com")
+        response = client.get("/api/events", headers=user_headers)
+
+    assert response.status_code == status.HTTP_200_OK
+    events = response.json()
+    assert isinstance(events, list)
+    assert [event["event_code"] for event in events] == ["FUTURE-01"]
+    assert events[0]["id"] == future_event_id
