@@ -58,6 +58,17 @@ class EventListItem(BaseModel):
     seats_available: int
 
 
+class BookingRequest(BaseModel):
+    tickets: int = Field(strict=True, gt=0)
+
+
+def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
+    table = connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", (table_name,)
+    ).fetchone()
+    return table is not None
+
+
 def _user_columns(connection: sqlite3.Connection) -> set[str]:
     return {column[1] for column in connection.execute("PRAGMA table_info(users)")}
 
@@ -93,10 +104,7 @@ def require_session_email(
 
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
-        sessions_table = connection.execute(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sessions'"
-        ).fetchone()
-        if sessions_table is None:
+        if not _table_exists(connection, "sessions"):
             raise unauthorized
 
         session = connection.execute(
@@ -207,10 +215,7 @@ def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list[
     starts_after = datetime.now(UTC).isoformat()
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
-        events_table = connection.execute(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'events'"
-        ).fetchone()
-        if events_table is None:
+        if not _table_exists(connection, "events"):
             return []
 
         connection.row_factory = sqlite3.Row
@@ -279,3 +284,67 @@ def create_event(
             )
 
     return {"id": created_event[0], "event_code": event.event_code}
+
+
+@app.post("/api/events/{event_id}/book", status_code=status.HTTP_201_CREATED)
+def book_event(
+    event_id: int, booking: BookingRequest, customer_email: Annotated[str, Depends(require_session_email)]
+) -> dict[str, int]:
+    event_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    if not 1 <= event_id <= SQLITE_MAX_INTEGER:
+        raise event_not_found
+
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not _table_exists(connection, "events"):
+            raise event_not_found
+
+        event = connection.execute(
+            "SELECT starts_at, ticket_price_minor_units, seats_available FROM events WHERE id = ?",
+            (event_id,),
+        ).fetchone()
+        if event is None:
+            raise event_not_found
+
+        starts_at, price_minor_units, seats_available = event
+        booked_at = datetime.now(UTC).isoformat()
+        if starts_at <= booked_at:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event has already started")
+        if booking.tickets > seats_available:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Not enough seats available")
+
+        total_price_minor_units = price_minor_units * booking.tickets
+        if total_price_minor_units > SQLITE_MAX_INTEGER:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Booking total exceeds the supported amount"
+            )
+
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS bookings (
+                id INTEGER PRIMARY KEY,
+                user_email TEXT NOT NULL,
+                event_id INTEGER NOT NULL,
+                tickets INTEGER NOT NULL,
+                total_price_minor_units INTEGER NOT NULL,
+                booked_at TEXT NOT NULL,
+                status TEXT NOT NULL
+            )"""
+        )
+        updated_event = connection.execute(
+            "UPDATE events SET seats_available = seats_available - ? WHERE id = ?",
+            (booking.tickets, event_id),
+        )
+        created_booking = connection.execute(
+            """INSERT INTO bookings (
+                user_email, event_id, tickets, total_price_minor_units, booked_at, status
+            ) VALUES (?, ?, ?, ?, ?, 'confirmed')
+            RETURNING id""",
+            (customer_email, event_id, booking.tickets, total_price_minor_units, booked_at),
+        ).fetchone()
+        if updated_event.rowcount != 1 or created_booking is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Could not complete booking"
+            )
+
+    return {"id": created_booking[0]}
