@@ -34,6 +34,18 @@ interface EventSearchFilters {
 interface EventsRequest {
   filters: EventSearchFilters
   attempt: number
+  silent: boolean
+}
+
+interface BookingConfirmation {
+  bookingId: number
+  eventName: string
+  tickets: number
+}
+
+interface BookingApiResponse {
+  id?: unknown
+  detail?: unknown
 }
 
 const EMPTY_FILTERS: EventSearchFilters = {
@@ -202,6 +214,23 @@ function formatAvailableSeats(seatsAvailable: number): string {
   return `${seatsAvailable} ${seatsAvailable === 1 ? 'seat' : 'seats'} available`
 }
 
+function hasEventStarted(startsAt: string): boolean {
+  const timestamp = Date.parse(startsAt)
+  return Number.isNaN(timestamp) ? false : timestamp <= Date.now()
+}
+
+function parseTicketQuantity(rawValue: string, seatsAvailable: number): number | null {
+  const trimmed = rawValue.trim()
+  if (!/^\d+$/.test(trimmed)) {
+    return null
+  }
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > seatsAvailable) {
+    return null
+  }
+  return parsed
+}
+
 function isUpcomingEvent(value: unknown): value is UpcomingEvent {
   if (typeof value !== 'object' || value === null) {
     return false
@@ -219,6 +248,144 @@ function isUpcomingEvent(value: unknown): value is UpcomingEvent {
   )
 }
 
+interface EventCardProps {
+  event: UpcomingEvent
+  quantityInput: string
+  bookingError: string | null
+  isPendingThisEvent: boolean
+  isAnyBookingPending: boolean
+  onQuantityChange: (eventId: number, value: string) => void
+  onBookSubmit: (event: UpcomingEvent) => void
+}
+
+function EventCard({
+  event,
+  quantityInput,
+  bookingError,
+  isPendingThisEvent,
+  isAnyBookingPending,
+  onQuantityChange,
+  onBookSubmit,
+}: EventCardProps) {
+  const isSoldOut = event.seats_available <= 0
+  const isStarted = hasEventStarted(event.starts_at)
+  const isBookingDisabled = isSoldOut || isStarted || isAnyBookingPending
+  const ticketsInputId = `event-tickets-${event.id}`
+
+  function handleFormSubmit(formEvent: FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault()
+    onBookSubmit(event)
+  }
+
+  return (
+    <li className="event-card-reveal relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-6">
+      <div
+        aria-hidden="true"
+        className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-60"
+      />
+
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between space-y-5">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h3 className="min-w-0 text-xl font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-2xl">
+              {event.name}
+            </h3>
+            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-amber-300 capitalize">
+              {event.category}
+            </span>
+          </div>
+
+          <dl className="grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-4 text-sm sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Venue
+              </dt>
+              <dd className="mt-1 font-medium text-stone-100">{event.venue}</dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Starts
+              </dt>
+              <dd className="mt-1 font-medium text-stone-100">
+                <time dateTime={event.starts_at}>{formatEventStart(event.starts_at)}</time>
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Ticket price
+              </dt>
+              <dd className="mt-1 font-semibold text-amber-300">
+                {formatTicketPrice(event.ticket_price)}
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Available seats
+              </dt>
+              <dd className="mt-1 font-medium text-stone-100">
+                {formatAvailableSeats(event.seats_available)}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <form
+          onSubmit={handleFormSubmit}
+          className="space-y-3 border-t border-amber-500/15 pt-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 sm:w-32">
+              <label htmlFor={ticketsInputId} className="block text-sm font-medium text-stone-200">
+                Tickets
+              </label>
+              <input
+                id={ticketsInputId}
+                name="tickets"
+                type="number"
+                min={1}
+                max={Math.max(1, event.seats_available)}
+                step={1}
+                inputMode="numeric"
+                value={quantityInput}
+                onChange={(changeEvent) => onQuantityChange(event.id, changeEvent.target.value)}
+                disabled={isSoldOut || isStarted}
+                readOnly={isPendingThisEvent}
+                className={`${SEARCH_INPUT_CLASS_NAME} disabled:cursor-not-allowed disabled:opacity-50 read-only:opacity-60`}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isBookingDisabled}
+              className="inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-5 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:bg-amber-400/50 sm:w-auto"
+            >
+              {isPendingThisEvent ? 'Booking…' : 'Book'}
+            </button>
+          </div>
+
+          {(isSoldOut || isStarted) && (
+            <p className="text-xs font-medium text-stone-400">
+              {isSoldOut ? 'Sold out — no seats remaining.' : 'This event has already started.'}
+            </p>
+          )}
+
+          {bookingError !== null && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-sm text-rose-200"
+            >
+              {bookingError}
+            </div>
+          )}
+        </form>
+      </div>
+    </li>
+  )
+}
+
 export default function UpcomingEventsDashboard({
   accessToken,
   onUnauthorized,
@@ -228,9 +395,24 @@ export default function UpcomingEventsDashboard({
   const [activeRequest, setActiveRequest] = useState<EventsRequest>({
     filters: EMPTY_FILTERS,
     attempt: 0,
+    silent: false,
   })
   const [state, setState] = useState<EventsLoadState>({ status: 'loading' })
+  const [ticketQuantities, setTicketQuantities] = useState<Record<number, string>>({})
+  const [bookingErrors, setBookingErrors] = useState<Record<number, string>>({})
+  const [pendingBookingEventId, setPendingBookingEventId] = useState<number | null>(null)
+  const [bookingConfirmation, setBookingConfirmation] = useState<BookingConfirmation | null>(null)
+
   const latestRequestIdRef = useRef(0)
+  const bookingInFlightRef = useRef(false)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -242,7 +424,9 @@ export default function UpcomingEventsDashboard({
       active && !controller.signal.aborted && latestRequestIdRef.current === requestId
 
     async function fetchUpcomingEvents() {
-      setState({ status: 'loading' })
+      if (!activeRequest.silent) {
+        setState({ status: 'loading' })
+      }
 
       try {
         const response = await fetch(buildEventsUrl(activeRequest.filters), {
@@ -333,6 +517,7 @@ export default function UpcomingEventsDashboard({
     setActiveRequest((prev) => ({
       filters: normalized,
       attempt: prev.attempt + 1,
+      silent: false,
     }))
   }
 
@@ -340,7 +525,151 @@ export default function UpcomingEventsDashboard({
     setActiveRequest((prev) => ({
       filters: prev.filters,
       attempt: prev.attempt + 1,
+      silent: false,
     }))
+  }
+
+  function refreshAvailabilityInBackground() {
+    setActiveRequest((prev) => ({
+      filters: prev.filters,
+      attempt: prev.attempt + 1,
+      silent: true,
+    }))
+  }
+
+  function handleTicketQuantityChange(eventId: number, value: string) {
+    setTicketQuantities((prev) => ({
+      ...prev,
+      [eventId]: value,
+    }))
+    setBookingErrors((prev) => {
+      if (!(eventId in prev)) {
+        return prev
+      }
+      const next = { ...prev }
+      delete next[eventId]
+      return next
+    })
+  }
+
+  function setCardBookingError(eventId: number, message: string) {
+    setBookingErrors((prev) => ({
+      ...prev,
+      [eventId]: message,
+    }))
+  }
+
+  function clearCardBookingError(eventId: number) {
+    setBookingErrors((prev) => {
+      if (!(eventId in prev)) {
+        return prev
+      }
+      const next = { ...prev }
+      delete next[eventId]
+      return next
+    })
+  }
+
+  async function handleBookSubmit(event: UpcomingEvent) {
+    if (bookingInFlightRef.current) {
+      return
+    }
+
+    if (event.seats_available <= 0 || hasEventStarted(event.starts_at)) {
+      return
+    }
+
+    const rawQuantity = ticketQuantities[event.id] ?? '1'
+    const quantity = parseTicketQuantity(rawQuantity, event.seats_available)
+    if (quantity === null) {
+      setCardBookingError(
+        event.id,
+        `Enter a whole number of tickets from 1 to ${event.seats_available}.`,
+      )
+      return
+    }
+
+    bookingInFlightRef.current = true
+    setPendingBookingEventId(event.id)
+    clearCardBookingError(event.id)
+
+    try {
+      const response = await fetch(`/api/events/${event.id}/book`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ tickets: quantity }),
+      })
+
+      if (!isMountedRef.current) {
+        return
+      }
+
+      if (response.status === 401) {
+        onUnauthorized()
+        return
+      }
+
+      let payload: BookingApiResponse | null = null
+      try {
+        payload = (await response.json()) as BookingApiResponse
+      } catch {
+        payload = null
+      }
+
+      if (!isMountedRef.current) {
+        return
+      }
+
+      if (response.status === 409) {
+        const conflictDetail =
+          typeof payload?.detail === 'string' && payload.detail.trim().length > 0
+            ? payload.detail
+            : 'Unable to complete booking due to a seat or schedule conflict.'
+        setCardBookingError(event.id, conflictDetail)
+        refreshAvailabilityInBackground()
+        return
+      }
+
+      if (response.status !== 201 && !response.ok) {
+        setCardBookingError(event.id, 'Unable to complete booking. Please try again.')
+        return
+      }
+
+      if (typeof payload?.id !== 'number') {
+        setCardBookingError(
+          event.id,
+          'Unexpected response from booking service. Please try again.',
+        )
+        return
+      }
+
+      setBookingConfirmation({
+        bookingId: payload.id,
+        eventName: event.name,
+        tickets: quantity,
+      })
+      setTicketQuantities((prev) => ({
+        ...prev,
+        [event.id]: '1',
+      }))
+      refreshAvailabilityInBackground()
+    } catch {
+      if (!isMountedRef.current) {
+        return
+      }
+      setCardBookingError(
+        event.id,
+        'Unable to reach the booking service. Check your connection and try again.',
+      )
+    } finally {
+      bookingInFlightRef.current = false
+      if (isMountedRef.current) {
+        setPendingBookingEventId(null)
+      }
+    }
   }
 
   return (
@@ -406,6 +735,45 @@ export default function UpcomingEventsDashboard({
         </div>
       </form>
 
+      {bookingConfirmation !== null && (
+        <div
+          key={bookingConfirmation.bookingId}
+          role="status"
+          aria-live="polite"
+          className="ticket-stub-reveal relative overflow-hidden rounded-2xl border border-amber-400/45 bg-[#16130f] p-5 shadow-[0_20px_50px_-24px_rgba(245,158,11,0.35)]"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
+                Booking Confirmed{' '}
+              </p>
+              <p className="mt-1 text-lg font-extrabold tracking-tight text-[#faf7f2]">
+                {bookingConfirmation.eventName}{' '}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-5 border-t border-dashed border-amber-400/30 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
+              <div>
+                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                  Booking ID{' '}
+                </span>
+                <span className="font-mono text-base font-bold text-amber-300">
+                  #{bookingConfirmation.bookingId}{' '}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                  Tickets{' '}
+                </span>
+                <span className="font-semibold text-[#faf7f2]">
+                  {bookingConfirmation.tickets}{' '}
+                  {bookingConfirmation.tickets === 1 ? 'ticket' : 'tickets'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.status === 'loading' && (
         <div
           role="status"
@@ -445,62 +813,16 @@ export default function UpcomingEventsDashboard({
       {state.status === 'loaded' && state.events.length > 0 && (
         <ul className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
           {state.events.map((event) => (
-            <li
+            <EventCard
               key={event.id}
-              className="event-card-reveal relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-6"
-            >
-              <div
-                aria-hidden="true"
-                className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-60"
-              />
-
-              <div className="relative z-10 min-w-0 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <h3 className="min-w-0 text-xl font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-2xl">
-                    {event.name}
-                  </h3>
-                  <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-amber-300 capitalize">
-                    {event.category}
-                  </span>
-                </div>
-
-                <dl className="grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-4 text-sm sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                      Venue
-                    </dt>
-                    <dd className="mt-1 font-medium text-stone-100">{event.venue}</dd>
-                  </div>
-
-                  <div className="min-w-0">
-                    <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                      Starts
-                    </dt>
-                    <dd className="mt-1 font-medium text-stone-100">
-                      <time dateTime={event.starts_at}>{formatEventStart(event.starts_at)}</time>
-                    </dd>
-                  </div>
-
-                  <div className="min-w-0">
-                    <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                      Ticket price
-                    </dt>
-                    <dd className="mt-1 font-semibold text-amber-300">
-                      {formatTicketPrice(event.ticket_price)}
-                    </dd>
-                  </div>
-
-                  <div className="min-w-0">
-                    <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                      Available seats
-                    </dt>
-                    <dd className="mt-1 font-medium text-stone-100">
-                      {formatAvailableSeats(event.seats_available)}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            </li>
+              event={event}
+              quantityInput={ticketQuantities[event.id] ?? '1'}
+              bookingError={bookingErrors[event.id] ?? null}
+              isPendingThisEvent={pendingBookingEventId === event.id}
+              isAnyBookingPending={pendingBookingEventId !== null}
+              onQuantityChange={handleTicketQuantityChange}
+              onBookSubmit={handleBookSubmit}
+            />
           ))}
         </ul>
       )}
