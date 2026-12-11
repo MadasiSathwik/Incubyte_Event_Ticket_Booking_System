@@ -55,3 +55,50 @@ def test_booking_two_tickets_creates_booking_and_reduces_seats(tmp_path, monkeyp
     assert total_price_minor_units == 49900
     assert datetime.fromisoformat(booked_at).utcoffset() == timedelta(0)
     assert booking_status == "confirmed"
+
+
+def test_my_bookings_returns_only_the_signed_in_users_bookings(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    event = {
+        "event_code": "BOOKING-HISTORY-01",
+        "name": "Evening Jazz",
+        "venue": "Maple Hall",
+        "category": "music",
+        "starts_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
+        "ticket_price": 249.50,
+        "seats_available": 5,
+    }
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "history-admin@example.com", admin_database_path=database_path
+        )
+        created = client.post("/api/events", headers=admin_headers, json=event)
+        assert created.status_code == status.HTTP_201_CREATED
+        event_id = created.json()["id"]
+        booking_path = f"/api/events/{event_id}/book"
+
+        first_headers = _register_and_log_in(client, "history-first@example.com")
+        second_headers = _register_and_log_in(client, "history-second@example.com")
+
+        first_booking = client.post(booking_path, headers=first_headers, json={"tickets": 2})
+        assert first_booking.status_code == status.HTTP_201_CREATED
+        first_booking_id = first_booking.json()["id"]
+
+        second_booking = client.post(booking_path, headers=second_headers, json={"tickets": 1})
+        assert second_booking.status_code == status.HTTP_201_CREATED
+        second_booking_id = second_booking.json()["id"]
+        assert first_booking_id != second_booking_id
+
+        for headers, booking_id, tickets in (
+            (first_headers, first_booking_id, 2),
+            (second_headers, second_booking_id, 1),
+        ):
+            response = client.get("/api/bookings/me", headers=headers)
+            assert response.status_code == status.HTTP_200_OK
+            bookings = response.json()
+            assert isinstance(bookings, list)
+            assert [booking["id"] for booking in bookings] == [booking_id]
+            assert bookings[0]["tickets"] == tickets
+            assert bookings[0]["status"] == "confirmed"
