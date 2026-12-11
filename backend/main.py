@@ -238,7 +238,9 @@ def login(credentials: LoginRequest) -> dict[str, str]:
     return {"access_token": access_token, "token_type": "bearer"}
 
 
-def _list_upcoming_events(name: str = "") -> list[EventListItem]:
+def _list_upcoming_events(
+    *, name: str = "", venue: str = "", category: str = ""
+) -> list[EventListItem]:
     starts_after = datetime.now(UTC).isoformat()
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
@@ -250,10 +252,12 @@ def _list_upcoming_events(name: str = "") -> list[EventListItem]:
             """SELECT id, event_code, name, venue, category, starts_at,
                       ticket_price_minor_units, seats_available
                FROM events
-               WHERE starts_at > ?
-                 AND (? = '' OR instr(lower(name), lower(?)) > 0)
+               WHERE starts_at > :starts_after
+                 AND (:name = '' OR instr(lower(name), lower(:name)) > 0)
+                 AND (:venue = '' OR instr(lower(venue), lower(:venue)) > 0)
+                 AND (:category = '' OR lower(category) = lower(:category))
                ORDER BY starts_at ASC, id ASC""",
-            (starts_after, name, name),
+            {"starts_after": starts_after, "name": name, "venue": venue, "category": category},
         ).fetchall()
 
     return [
@@ -278,9 +282,14 @@ def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list[
 
 @app.get("/api/events/search")
 def search_events(
-    _email: Annotated[str, Depends(require_session_email)], name: str = ""
+    _email: Annotated[str, Depends(require_session_email)],
+    name: str = "",
+    venue: str = "",
+    category: str = "",
 ) -> list[EventListItem]:
-    return _list_upcoming_events(name if name.strip() else "")
+    return _list_upcoming_events(
+        name=name if name.strip() else "", venue=venue.strip(), category=category.strip()
+    )
 
 
 @app.post("/api/events", status_code=status.HTTP_201_CREATED)
