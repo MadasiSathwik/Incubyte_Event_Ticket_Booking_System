@@ -2,6 +2,7 @@ import os
 import sqlite3
 from contextlib import closing
 
+from argon2 import PasswordHasher
 from fastapi import FastAPI, status
 from pydantic import BaseModel
 
@@ -16,9 +17,21 @@ class RegistrationRequest(BaseModel):
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
 def register(registration: RegistrationRequest) -> dict[str, str]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
-        connection.execute("CREATE TABLE IF NOT EXISTS users (email TEXT NOT NULL)")
-        connection.execute("INSERT INTO users (email) VALUES (?)", (registration.email,))
-        connection.commit()
+    password_hash = PasswordHasher().hash(registration.password)
+
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        # Keep concurrent registrations from attempting the same schema upgrade.
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS users (email TEXT NOT NULL, password_hash TEXT)"
+        )
+        column_names = {column[1] for column in connection.execute("PRAGMA table_info(users)")}
+        if "password_hash" not in column_names:
+            connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+
+        connection.execute(
+            "INSERT INTO users (email, password_hash) VALUES (?, ?)",
+            (registration.email, password_hash),
+        )
 
     return {"email": registration.email}
