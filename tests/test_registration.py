@@ -78,3 +78,39 @@ def test_registration_stores_argon2_password_hash(tmp_path, monkeypatch):
         pytest.fail("The stored Argon2 hash did not verify", pytrace=False)
 
     assert verified, "The stored Argon2 hash did not verify"
+
+
+def test_duplicate_registration_preserves_original_account(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    email = "repeat-fan@example.com"
+    original_password = token_urlsafe(24)
+    duplicate_password = token_urlsafe(32)
+
+    with TestClient(app) as client:
+        original_response = client.post(
+            "/api/auth/register", json={"email": email, "password": original_password}
+        )
+        assert original_response.status_code == status.HTTP_201_CREATED
+
+        duplicate_response = client.post(
+            "/api/auth/register", json={"email": email, "password": duplicate_password}
+        )
+        assert duplicate_response.status_code == status.HTTP_409_CONFLICT
+
+    assert database_path.is_file(), "Registration did not create the SQLite database"
+    with closing(sqlite3.connect(database_path)) as connection:
+        rows = connection.execute(
+            "SELECT password_hash FROM users WHERE email = ?", (email,)
+        ).fetchall()
+
+    row_count = len(rows)
+    assert row_count == 1, "Expected exactly one account for the email"
+
+    stored_hash = rows[0][0]
+    try:
+        verified = PasswordHasher().verify(stored_hash, original_password)
+    except (InvalidHashError, VerificationError):
+        pytest.fail("The stored hash did not verify against the original password", pytrace=False)
+
+    assert verified, "The stored hash did not verify against the original password"
