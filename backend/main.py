@@ -47,6 +47,17 @@ class EventCreateRequest(BaseModel):
             raise ValueError("Start time is outside the supported UTC range") from error
 
 
+class EventListItem(BaseModel):
+    id: int
+    event_code: str
+    name: str
+    venue: str
+    category: str
+    starts_at: str
+    ticket_price: Decimal
+    seats_available: int
+
+
 def _user_columns(connection: sqlite3.Connection) -> set[str]:
     return {column[1] for column in connection.execute("PRAGMA table_info(users)")}
 
@@ -192,8 +203,39 @@ def login(credentials: LoginRequest) -> dict[str, str]:
 
 
 @app.get("/api/events")
-def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list:
-    return []
+def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list[EventListItem]:
+    starts_after = datetime.now(UTC).isoformat()
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        events_table = connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'events'"
+        ).fetchone()
+        if events_table is None:
+            return []
+
+        connection.row_factory = sqlite3.Row
+        events = connection.execute(
+            """SELECT id, event_code, name, venue, category, starts_at,
+                      ticket_price_minor_units, seats_available
+               FROM events
+               WHERE starts_at > ?
+               ORDER BY starts_at ASC, id ASC""",
+            (starts_after,),
+        ).fetchall()
+
+    return [
+        EventListItem(
+            id=event["id"],
+            event_code=event["event_code"],
+            name=event["name"],
+            venue=event["venue"],
+            category=event["category"],
+            starts_at=event["starts_at"],
+            ticket_price=Decimal(event["ticket_price_minor_units"]).scaleb(-2),
+            seats_available=event["seats_available"],
+        )
+        for event in events
+    ]
 
 
 @app.post("/api/events", status_code=status.HTTP_201_CREATED)
