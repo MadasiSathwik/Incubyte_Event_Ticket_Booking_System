@@ -1,7 +1,236 @@
+import { type FormEvent, useRef, useState } from 'react'
+
+interface LoginSuccessResponse {
+  access_token?: unknown
+  token_type?: unknown
+}
+
 export default function App() {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [accessToken, setAccessToken] = useState<string | null>(null)
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null)
+  const submitInFlightRef = useRef(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (submitInFlightRef.current) {
+      return
+    }
+
+    submitInFlightRef.current = true
+    setIsSubmitting(true)
+    setErrorMessage(null)
+
+    const submittedEmail = email
+    const submittedPassword = password
+
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: submittedEmail,
+          password: submittedPassword,
+        }),
+      })
+
+      if (response.status === 401) {
+        setAccessToken(null)
+        setSignedInEmail(null)
+        setErrorMessage('Invalid email or password')
+        return
+      }
+
+      if (!response.ok) {
+        setAccessToken(null)
+        setSignedInEmail(null)
+        setErrorMessage('Sign-in failed. Please try again.')
+        return
+      }
+
+      let payload: LoginSuccessResponse | null = null
+      try {
+        payload = (await response.json()) as LoginSuccessResponse
+      } catch {
+        payload = null
+      }
+
+      if (typeof payload?.access_token !== 'string' || payload.access_token.length === 0) {
+        setAccessToken(null)
+        setSignedInEmail(null)
+        setErrorMessage('Unexpected response from sign-in service. Please try again.')
+        return
+      }
+
+      setAccessToken(payload.access_token)
+      setSignedInEmail(submittedEmail)
+      setPassword('')
+    } catch {
+      setErrorMessage('Unable to reach the sign-in service. Check your connection and try again.')
+    } finally {
+      submitInFlightRef.current = false
+      setIsSubmitting(false)
+    }
+  }
+
   return (
-    <main>
-      <h1 className="text-3xl">Event Ticket Booking</h1>
-    </main>
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
+      <main className="mx-auto flex min-h-screen w-full max-w-6xl items-center px-4 py-6 sm:px-6 lg:px-10 lg:py-12">
+        <div className="grid w-full grid-cols-1 overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] shadow-[0_32px_90px_-24px_rgba(0,0,0,0.95)] lg:grid-cols-[1.15fr_0.85fr]">
+          {/* Concert Poster */}
+          <section
+            aria-label="Event poster"
+            className="relative flex flex-col justify-between overflow-hidden border-b border-amber-500/15 bg-[#0d0b09] px-5 py-6 sm:px-8 sm:py-8 lg:min-h-[560px] lg:border-r lg:border-b-0 lg:px-10 lg:py-10"
+          >
+            <div aria-hidden="true" className="stage-ambient-glow pointer-events-none absolute inset-0" />
+            <div
+              aria-hidden="true"
+              className="poster-spotlight pointer-events-none absolute -inset-y-8 left-0 w-3/4"
+            />
+
+            <header className="relative z-10 flex items-center justify-between gap-4 border-b border-amber-500/20 pb-3 text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
+              <span>Box Office</span>
+              <span className="text-stone-400">Live Admission</span>
+            </header>
+
+            <div className="relative z-10 my-5 lg:my-8">
+              <h1 className="poster-title-reveal max-w-[13ch] text-3xl font-black tracking-[-0.035em] text-[#faf7f2] uppercase sm:text-4xl lg:text-[3.5rem] lg:leading-[0.94]">
+                Event Ticket Booking
+              </h1>
+            </div>
+
+            {/* Single geometric stage-spotlight & amphitheater visual */}
+            <div
+              aria-hidden="true"
+              className="relative z-10 mt-1 h-24 w-full overflow-hidden rounded-lg border border-amber-500/20 bg-[#090807]/80 sm:h-32 lg:mt-auto lg:h-52"
+            >
+              <svg
+                viewBox="0 0 420 200"
+                preserveAspectRatio="xMidYMid slice"
+                className="h-full w-full"
+                fill="none"
+              >
+                <defs>
+                  <linearGradient id="stageBeam" x1="210" y1="0" x2="210" y2="180" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.48" />
+                    <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.14" />
+                    <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+                  </linearGradient>
+                  <radialGradient id="stageFloor" cx="50%" cy="100%" r="60%">
+                    <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.32" />
+                    <stop offset="100%" stopColor="#090807" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+
+                <rect width="420" height="200" fill="#090807" />
+                <ellipse cx="210" cy="186" rx="190" ry="48" fill="url(#stageFloor)" />
+                <polygon points="210,8 56,192 364,192" fill="url(#stageBeam)" />
+
+                <circle cx="210" cy="16" r="5" fill="#fbbf24" />
+                <circle cx="210" cy="16" r="14" stroke="#fbbf24" strokeOpacity="0.45" strokeWidth="1" />
+
+                <path d="M96 184 A118 74 0 0 1 324 184" stroke="#f59e0b" strokeOpacity="0.45" strokeWidth="1.25" />
+                <path d="M62 184 A154 102 0 0 1 358 184" stroke="#f59e0b" strokeOpacity="0.28" strokeWidth="1" />
+                <path d="M26 184 A192 132 0 0 1 394 184" stroke="#f59e0b" strokeOpacity="0.16" strokeWidth="1" />
+
+                <line x1="24" y1="184" x2="396" y2="184" stroke="#fbbf24" strokeOpacity="0.5" strokeWidth="1.25" />
+              </svg>
+            </div>
+          </section>
+
+          {/* Quiet, Readable Sign-In Form */}
+          <section
+            aria-label="Sign in"
+            className="flex flex-col justify-center bg-[#141210] px-5 py-7 sm:px-8 sm:py-10 lg:px-10 lg:py-12"
+          >
+            <div className="mx-auto w-full max-w-sm">
+              <div className="mb-7">
+                <h2 className="text-xl font-semibold tracking-tight text-[#faf7f2] sm:text-2xl">
+                  Sign in to your account
+                </h2>
+                <p className="mt-1.5 text-sm leading-relaxed text-stone-400">
+                  Enter your registered email and password to start a session.
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <div>
+                  <label
+                    htmlFor="sign-in-email"
+                    className="block text-sm font-medium text-stone-200"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="sign-in-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    readOnly={isSubmitting}
+                    placeholder="you@example.com"
+                    className="mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] read-only:opacity-60 sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="sign-in-password"
+                    className="block text-sm font-medium text-stone-200"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="sign-in-password"
+                    name="password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    readOnly={isSubmitting}
+                    className="mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] read-only:opacity-60 sm:text-sm"
+                  />
+                </div>
+
+                {errorMessage !== null && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+                  >
+                    {errorMessage}
+                  </div>
+                )}
+
+                {accessToken !== null && signedInEmail !== null && (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-3.5 py-2.5 text-sm text-amber-100"
+                  >
+                    Signed in as <span className="font-medium text-amber-300">{signedInEmail}</span>.
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:bg-amber-400/60"
+                >
+                  {isSubmitting ? 'Signing in…' : 'Sign in'}
+                </button>
+              </form>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
   )
 }
