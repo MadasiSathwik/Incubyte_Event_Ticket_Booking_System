@@ -388,3 +388,54 @@ def list_my_bookings(
         )
         for booking in bookings
     ]
+
+
+@app.post("/api/bookings/{booking_id}/cancel")
+def cancel_booking(
+    booking_id: int, customer_email: Annotated[str, Depends(require_session_email)]
+) -> dict[str, int | str]:
+    booking_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    if not 1 <= booking_id <= SQLITE_MAX_INTEGER:
+        raise booking_not_found
+
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not _table_exists(connection, "bookings") or not _table_exists(connection, "events"):
+            raise booking_not_found
+
+        booking = connection.execute(
+            """SELECT bookings.event_id, bookings.tickets, bookings.status, events.starts_at
+               FROM bookings JOIN events ON events.id = bookings.event_id
+               WHERE bookings.id = ? AND bookings.user_email = ?""",
+            (booking_id, customer_email),
+        ).fetchone()
+        if booking is None:
+            raise booking_not_found
+
+        event_id, tickets, booking_status, starts_at = booking
+        if booking_status != "confirmed":
+            detail = (
+                "Booking is already cancelled"
+                if booking_status == "cancelled"
+                else "Booking is not confirmed"
+            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        if starts_at <= datetime.now(UTC).isoformat():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event has already started")
+
+        updated_booking = connection.execute(
+            "UPDATE bookings SET status = 'cancelled' WHERE id = ? AND user_email = ?",
+            (booking_id, customer_email),
+        )
+        updated_event = connection.execute(
+            "UPDATE events SET seats_available = seats_available + ? WHERE id = ? AND seats_available <= ?",
+            (tickets, event_id, SQLITE_MAX_INTEGER - tickets),
+        )
+        if updated_booking.rowcount != 1 or updated_event.rowcount != 1:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Could not complete cancellation",
+            )
+
+    return {"id": booking_id, "status": "cancelled"}
