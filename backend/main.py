@@ -62,6 +62,15 @@ class BookingRequest(BaseModel):
     tickets: int = Field(strict=True, gt=0)
 
 
+class BookingListItem(BaseModel):
+    id: int
+    event_id: int
+    tickets: int
+    total_price: Decimal
+    booked_at: str
+    status: str
+
+
 def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
     table = connection.execute(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", (table_name,)
@@ -348,3 +357,34 @@ def book_event(
             )
 
     return {"id": created_booking[0]}
+
+
+@app.get("/api/bookings/me")
+def list_my_bookings(
+    customer_email: Annotated[str, Depends(require_session_email)],
+) -> list[BookingListItem]:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        if not _table_exists(connection, "bookings"):
+            return []
+
+        connection.row_factory = sqlite3.Row
+        bookings = connection.execute(
+            """SELECT id, event_id, tickets, total_price_minor_units, booked_at, status
+               FROM bookings
+               WHERE user_email = ?
+               ORDER BY booked_at DESC, id DESC""",
+            (customer_email,),
+        ).fetchall()
+
+    return [
+        BookingListItem(
+            id=booking["id"],
+            event_id=booking["event_id"],
+            tickets=booking["tickets"],
+            total_price=Decimal(booking["total_price_minor_units"]).scaleb(-2),
+            booked_at=booking["booked_at"],
+            status=booking["status"],
+        )
+        for booking in bookings
+    ]
