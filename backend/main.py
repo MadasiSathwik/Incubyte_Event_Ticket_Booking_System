@@ -3,6 +3,7 @@ import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
 from secrets import token_urlsafe
 from typing import Annotated
@@ -11,10 +12,11 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 app = FastAPI()
 bearer_scheme = HTTPBearer(auto_error=False)
+SQLITE_MAX_INTEGER = 2**63 - 1
 
 
 class RegistrationRequest(BaseModel):
@@ -25,6 +27,24 @@ class RegistrationRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class EventCreateRequest(BaseModel):
+    event_code: str
+    name: str
+    venue: str
+    category: str
+    starts_at: AwareDatetime
+    ticket_price: Decimal = Field(ge=0, le=Decimal(SQLITE_MAX_INTEGER) / 100, decimal_places=2)
+    seats_available: int = Field(strict=True, ge=0, le=SQLITE_MAX_INTEGER)
+
+    @field_validator("starts_at")
+    @classmethod
+    def normalize_start_time(cls, starts_at: datetime) -> datetime:
+        try:
+            return starts_at.astimezone(UTC)
+        except OverflowError as error:
+            raise ValueError("Start time is outside the supported UTC range") from error
 
 
 def _user_columns(connection: sqlite3.Connection) -> set[str]:
@@ -176,6 +196,44 @@ def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list:
     return []
 
 
-@app.post("/api/events", status_code=status.HTTP_501_NOT_IMPLEMENTED)
-def create_event(_email: Annotated[str, Depends(require_admin)]) -> dict[str, str]:
-    return {"detail": "Event creation is not implemented"}
+@app.post("/api/events", status_code=status.HTTP_201_CREATED)
+def create_event(
+    event: EventCreateRequest, _email: Annotated[str, Depends(require_admin)]
+) -> dict[str, int | str]:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    price_minor_units = int(event.ticket_price * 100)
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY,
+                event_code TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                venue TEXT NOT NULL,
+                category TEXT NOT NULL,
+                starts_at TEXT NOT NULL,
+                ticket_price_minor_units INTEGER NOT NULL,
+                seats_available INTEGER NOT NULL
+            )"""
+        )
+        created_event = connection.execute(
+            """INSERT INTO events (
+                event_code, name, venue, category, starts_at, ticket_price_minor_units, seats_available
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(event_code) DO NOTHING
+            RETURNING id""",
+            (
+                event.event_code,
+                event.name,
+                event.venue,
+                event.category,
+                event.starts_at.isoformat(),
+                price_minor_units,
+                event.seats_available,
+            ),
+        ).fetchone()
+        if created_event is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Event code already exists"
+            )
+
+    return {"id": created_event[0], "event_code": event.event_code}
