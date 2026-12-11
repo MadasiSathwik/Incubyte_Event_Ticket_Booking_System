@@ -58,6 +58,10 @@ class EventListItem(BaseModel):
     seats_available: int
 
 
+class AddSeatsRequest(BaseModel):
+    seats: int = Field(strict=True, gt=0, le=SQLITE_MAX_INTEGER)
+
+
 class BookingRequest(BaseModel):
     tickets: int = Field(strict=True, gt=0)
 
@@ -76,6 +80,17 @@ def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", (table_name,)
     ).fetchone()
     return table is not None
+
+
+def _increase_available_seats(connection: sqlite3.Connection, event_id: int, seats: int) -> int | None:
+    updated_event = connection.execute(
+        """UPDATE events
+           SET seats_available = seats_available + ?
+           WHERE id = ? AND seats_available <= ?
+           RETURNING seats_available""",
+        (seats, event_id, SQLITE_MAX_INTEGER - seats),
+    ).fetchone()
+    return updated_event[0] if updated_event is not None else None
 
 
 def _user_columns(connection: sqlite3.Connection) -> set[str]:
@@ -295,6 +310,32 @@ def create_event(
     return {"id": created_event[0], "event_code": event.event_code}
 
 
+@app.post("/api/events/{event_id}/add-seats")
+def add_event_seats(
+    event_id: int, addition: AddSeatsRequest, _email: Annotated[str, Depends(require_admin)]
+) -> dict[str, int]:
+    event_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    if not 1 <= event_id <= SQLITE_MAX_INTEGER:
+        raise event_not_found
+
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not _table_exists(connection, "events"):
+            raise event_not_found
+
+        seats_available = _increase_available_seats(connection, event_id, addition.seats)
+        if seats_available is None:
+            event = connection.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone()
+            if event is None:
+                raise event_not_found
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Seat count exceeds the supported maximum"
+            )
+
+    return {"id": event_id, "seats_available": seats_available}
+
+
 @app.post("/api/events/{event_id}/book", status_code=status.HTTP_201_CREATED)
 def book_event(
     event_id: int, booking: BookingRequest, customer_email: Annotated[str, Depends(require_session_email)]
@@ -428,11 +469,8 @@ def cancel_booking(
             "UPDATE bookings SET status = 'cancelled' WHERE id = ? AND user_email = ?",
             (booking_id, customer_email),
         )
-        updated_event = connection.execute(
-            "UPDATE events SET seats_available = seats_available + ? WHERE id = ? AND seats_available <= ?",
-            (tickets, event_id, SQLITE_MAX_INTEGER - tickets),
-        )
-        if updated_booking.rowcount != 1 or updated_event.rowcount != 1:
+        seats_available = _increase_available_seats(connection, event_id, tickets)
+        if updated_booking.rowcount != 1 or seats_available is None:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Could not complete cancellation",
