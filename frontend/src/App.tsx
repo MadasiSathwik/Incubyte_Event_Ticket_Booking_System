@@ -1,20 +1,155 @@
 import { type FormEvent, useRef, useState } from 'react'
 
+type AuthMode = 'signIn' | 'register'
+
 interface LoginSuccessResponse {
   access_token?: unknown
   token_type?: unknown
 }
 
+interface RegisterSuccessResponse {
+  email?: unknown
+}
+
+const INPUT_CLASS_NAME =
+  'mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] read-only:opacity-60 sm:text-sm'
+
+const PRIMARY_BUTTON_CLASS_NAME =
+  'inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:bg-amber-400/60'
+
+const LINK_BUTTON_CLASS_NAME =
+  'font-medium text-amber-300 underline decoration-amber-400/40 underline-offset-4 transition-colors duration-150 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:opacity-60'
+
+interface CredentialFieldsProps {
+  idPrefix: string
+  email: string
+  onEmailChange: (value: string) => void
+  password: string
+  onPasswordChange: (value: string) => void
+  passwordAutoComplete: 'current-password' | 'new-password'
+  isSubmitting: boolean
+}
+
+function CredentialFields({
+  idPrefix,
+  email,
+  onEmailChange,
+  password,
+  onPasswordChange,
+  passwordAutoComplete,
+  isSubmitting,
+}: CredentialFieldsProps) {
+  const emailId = `${idPrefix}-email`
+  const passwordId = `${idPrefix}-password`
+
+  return (
+    <>
+      <div>
+        <label htmlFor={emailId} className="block text-sm font-medium text-stone-200">
+          Email
+        </label>
+        <input
+          id={emailId}
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(event) => onEmailChange(event.target.value)}
+          readOnly={isSubmitting}
+          placeholder="you@example.com"
+          className={INPUT_CLASS_NAME}
+        />
+      </div>
+
+      <div>
+        <label htmlFor={passwordId} className="block text-sm font-medium text-stone-200">
+          Password
+        </label>
+        <input
+          id={passwordId}
+          name="password"
+          type="password"
+          autoComplete={passwordAutoComplete}
+          required
+          value={password}
+          onChange={(event) => onPasswordChange(event.target.value)}
+          readOnly={isSubmitting}
+          className={INPUT_CLASS_NAME}
+        />
+      </div>
+    </>
+  )
+}
+
+async function postAuthJson<T>(
+  url: string,
+  credentials: { email: string; password: string },
+): Promise<{ response: Response; payload: T | null }> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(credentials),
+  })
+
+  let payload: T | null = null
+  try {
+    payload = (await response.json()) as T
+  } catch {
+    payload = null
+  }
+
+  return { response, payload }
+}
+
 export default function App() {
+  const [mode, setMode] = useState<AuthMode>('signIn')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [registerEmail, setRegisterEmail] = useState('')
+  const [registerPassword, setRegisterPassword] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null)
+  const [registerError, setRegisterError] = useState<string | null>(null)
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null)
   const submitInFlightRef = useRef(false)
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function openCreateAccount() {
+    if (submitInFlightRef.current) {
+      return
+    }
+
+    setErrorMessage(null)
+    setNoticeMessage(null)
+    setRegisterError(null)
+    setPassword('')
+    setRegisterEmail('')
+    setRegisterPassword('')
+    setMode('register')
+  }
+
+  function switchToSignIn(prefillEmail?: string) {
+    if (submitInFlightRef.current) {
+      return
+    }
+
+    if (prefillEmail !== undefined) {
+      setEmail(prefillEmail)
+    }
+
+    setPassword('')
+    setRegisterPassword('')
+    setErrorMessage(null)
+    setNoticeMessage(null)
+    setRegisterError(null)
+    setMode('signIn')
+  }
+
+  async function handleSignInSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     if (submitInFlightRef.current) {
@@ -24,20 +159,15 @@ export default function App() {
     submitInFlightRef.current = true
     setIsSubmitting(true)
     setErrorMessage(null)
+    setNoticeMessage(null)
 
     const submittedEmail = email
     const submittedPassword = password
 
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: submittedEmail,
-          password: submittedPassword,
-        }),
+      const { response, payload } = await postAuthJson<LoginSuccessResponse>('/api/auth/login', {
+        email: submittedEmail,
+        password: submittedPassword,
       })
 
       if (response.status === 401) {
@@ -54,13 +184,6 @@ export default function App() {
         return
       }
 
-      let payload: LoginSuccessResponse | null = null
-      try {
-        payload = (await response.json()) as LoginSuccessResponse
-      } catch {
-        payload = null
-      }
-
       if (typeof payload?.access_token !== 'string' || payload.access_token.length === 0) {
         setAccessToken(null)
         setSignedInEmail(null)
@@ -73,6 +196,64 @@ export default function App() {
       setPassword('')
     } catch {
       setErrorMessage('Unable to reach the sign-in service. Check your connection and try again.')
+    } finally {
+      submitInFlightRef.current = false
+      setIsSubmitting(false)
+    }
+  }
+
+  async function handleRegisterSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (submitInFlightRef.current) {
+      return
+    }
+
+    submitInFlightRef.current = true
+    setIsSubmitting(true)
+    setRegisterError(null)
+
+    const submittedEmail = registerEmail
+    const submittedPassword = registerPassword
+
+    try {
+      const { response, payload } = await postAuthJson<RegisterSuccessResponse>(
+        '/api/auth/register',
+        {
+          email: submittedEmail,
+          password: submittedPassword,
+        },
+      )
+
+      if (response.status === 409) {
+        setRegisterError(
+          'An account with this email already exists. Select Sign in below to continue.',
+        )
+        return
+      }
+
+      if (response.status !== 201 && !response.ok) {
+        setRegisterError('Account creation failed. Please try again.')
+        return
+      }
+
+      const registeredEmail =
+        typeof payload?.email === 'string' && payload.email.length > 0
+          ? payload.email
+          : submittedEmail
+
+      setAccessToken(null)
+      setSignedInEmail(null)
+      setEmail(registeredEmail)
+      setPassword('')
+      setRegisterPassword('')
+      setErrorMessage(null)
+      setNoticeMessage('Account created. Sign in to continue.')
+      setMode('signIn')
+    } catch {
+      setRegisterError(
+        'Unable to reach the registration service. Check your connection and try again.',
+      )
     } finally {
       submitInFlightRef.current = false
       setIsSubmitting(false)
@@ -144,89 +325,151 @@ export default function App() {
             </div>
           </section>
 
-          {/* Quiet, Readable Sign-In Form */}
+          {/* Quiet, Readable Auth Panel */}
           <section
-            aria-label="Sign in"
+            aria-label={mode === 'signIn' ? 'Sign in' : 'Create account'}
             className="flex flex-col justify-center bg-[#141210] px-5 py-7 sm:px-8 sm:py-10 lg:px-10 lg:py-12"
           >
             <div className="mx-auto w-full max-w-sm">
-              <div className="mb-7">
-                <h2 className="text-xl font-semibold tracking-tight text-[#faf7f2] sm:text-2xl">
-                  Sign in to your account
-                </h2>
-                <p className="mt-1.5 text-sm leading-relaxed text-stone-400">
-                  Enter your registered email and password to start a session.
-                </p>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-5">
-                <div>
-                  <label
-                    htmlFor="sign-in-email"
-                    className="block text-sm font-medium text-stone-200"
-                  >
-                    Email
-                  </label>
-                  <input
-                    id="sign-in-email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    readOnly={isSubmitting}
-                    placeholder="you@example.com"
-                    className="mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] read-only:opacity-60 sm:text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="sign-in-password"
-                    className="block text-sm font-medium text-stone-200"
-                  >
-                    Password
-                  </label>
-                  <input
-                    id="sign-in-password"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    readOnly={isSubmitting}
-                    className="mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] read-only:opacity-60 sm:text-sm"
-                  />
-                </div>
-
-                {errorMessage !== null && (
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
-                  >
-                    {errorMessage}
+              {mode === 'signIn' ? (
+                <>
+                  <div className="mb-7">
+                    <h2
+                      id="sign-in-heading"
+                      className="text-xl font-semibold tracking-tight text-[#faf7f2] sm:text-2xl"
+                    >
+                      Sign in to your account
+                    </h2>
+                    <p className="mt-1.5 text-sm leading-relaxed text-stone-400">
+                      Enter your registered email and password to start a session.
+                    </p>
                   </div>
-                )}
 
-                {accessToken !== null && signedInEmail !== null && (
-                  <div
-                    role="status"
-                    className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-3.5 py-2.5 text-sm text-amber-100"
+                  <form
+                    key="sign-in"
+                    aria-labelledby="sign-in-heading"
+                    onSubmit={handleSignInSubmit}
+                    className="space-y-5"
                   >
-                    Signed in as <span className="font-medium text-amber-300">{signedInEmail}</span>.
-                  </div>
-                )}
+                    <CredentialFields
+                      idPrefix="sign-in"
+                      email={email}
+                      onEmailChange={setEmail}
+                      password={password}
+                      onPasswordChange={setPassword}
+                      passwordAutoComplete="current-password"
+                      isSubmitting={isSubmitting}
+                    />
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:bg-amber-400/60"
-                >
-                  {isSubmitting ? 'Signing in…' : 'Sign in'}
-                </button>
-              </form>
+                    {noticeMessage !== null && (
+                      <div
+                        role="status"
+                        className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-3.5 py-2.5 text-sm text-amber-100"
+                      >
+                        {noticeMessage}
+                      </div>
+                    )}
+
+                    {errorMessage !== null && (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+                      >
+                        {errorMessage}
+                      </div>
+                    )}
+
+                    {accessToken !== null && signedInEmail !== null && (
+                      <div
+                        role="status"
+                        className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-3.5 py-2.5 text-sm text-amber-100"
+                      >
+                        Signed in as <span className="font-medium text-amber-300">{signedInEmail}</span>.
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className={PRIMARY_BUTTON_CLASS_NAME}
+                    >
+                      {isSubmitting ? 'Signing in…' : 'Sign in'}
+                    </button>
+                  </form>
+
+                  <div className="mt-6 border-t border-stone-800 pt-5 text-sm text-stone-400">
+                    First time here?{' '}
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={openCreateAccount}
+                      className={LINK_BUTTON_CLASS_NAME}
+                    >
+                      Create account
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mb-7">
+                    <h2
+                      id="create-account-heading"
+                      className="text-xl font-semibold tracking-tight text-[#faf7f2] sm:text-2xl"
+                    >
+                      Create account
+                    </h2>
+                    <p className="mt-1.5 text-sm leading-relaxed text-stone-400">
+                      Register with your email and a new password, then sign in.
+                    </p>
+                  </div>
+
+                  <form
+                    key="register"
+                    aria-labelledby="create-account-heading"
+                    onSubmit={handleRegisterSubmit}
+                    className="space-y-5"
+                  >
+                    <CredentialFields
+                      idPrefix="register"
+                      email={registerEmail}
+                      onEmailChange={setRegisterEmail}
+                      password={registerPassword}
+                      onPasswordChange={setRegisterPassword}
+                      passwordAutoComplete="new-password"
+                      isSubmitting={isSubmitting}
+                    />
+
+                    {registerError !== null && (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+                      >
+                        {registerError}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className={PRIMARY_BUTTON_CLASS_NAME}
+                    >
+                      {isSubmitting ? 'Creating account…' : 'Create account'}
+                    </button>
+                  </form>
+
+                  <div className="mt-6 border-t border-stone-800 pt-5 text-sm text-stone-400">
+                    Already have an account?{' '}
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => switchToSignIn(registerEmail || undefined)}
+                      className={LINK_BUTTON_CLASS_NAME}
+                    >
+                      Sign in
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </section>
         </div>
