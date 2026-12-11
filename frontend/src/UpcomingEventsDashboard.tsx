@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 export interface UpcomingEvent {
   id: number
@@ -20,6 +20,20 @@ type EventsLoadState =
   | { status: 'loading' }
   | { status: 'loaded'; events: UpcomingEvent[] }
   | { status: 'error'; message: string }
+
+interface EventsRequest {
+  query: string
+  attempt: number
+}
+
+function buildEventsUrl(trimmedNameQuery: string): string {
+  if (trimmedNameQuery.length === 0) {
+    return '/api/events'
+  }
+
+  const params = new URLSearchParams({ name: trimmedNameQuery })
+  return `/api/events/search?${params.toString()}`
+}
 
 function formatEventStart(startsAt: string): string {
   const parsed = new Date(startsAt)
@@ -76,18 +90,25 @@ export default function UpcomingEventsDashboard({
   accessToken,
   onUnauthorized,
 }: UpcomingEventsDashboardProps) {
+  const [searchInput, setSearchInput] = useState('')
+  const [activeRequest, setActiveRequest] = useState<EventsRequest>({ query: '', attempt: 0 })
   const [state, setState] = useState<EventsLoadState>({ status: 'loading' })
-  const [reloadAttempt, setReloadAttempt] = useState(0)
+  const latestRequestIdRef = useRef(0)
 
   useEffect(() => {
     const controller = new AbortController()
+    const requestId = latestRequestIdRef.current + 1
+    latestRequestIdRef.current = requestId
     let active = true
+
+    const isCurrentRequest = () =>
+      active && !controller.signal.aborted && latestRequestIdRef.current === requestId
 
     async function fetchUpcomingEvents() {
       setState({ status: 'loading' })
 
       try {
-        const response = await fetch('/api/events', {
+        const response = await fetch(buildEventsUrl(activeRequest.query), {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -95,7 +116,7 @@ export default function UpcomingEventsDashboard({
           signal: controller.signal,
         })
 
-        if (!active || controller.signal.aborted) {
+        if (!isCurrentRequest()) {
           return
         }
 
@@ -119,7 +140,7 @@ export default function UpcomingEventsDashboard({
           payload = null
         }
 
-        if (!active || controller.signal.aborted) {
+        if (!isCurrentRequest()) {
           return
         }
 
@@ -133,7 +154,7 @@ export default function UpcomingEventsDashboard({
 
         setState({ status: 'loaded', events: payload })
       } catch {
-        if (!active || controller.signal.aborted) {
+        if (!isCurrentRequest()) {
           return
         }
         setState({
@@ -149,10 +170,22 @@ export default function UpcomingEventsDashboard({
       active = false
       controller.abort()
     }
-  }, [accessToken, onUnauthorized, reloadAttempt])
+  }, [accessToken, activeRequest, onUnauthorized])
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const trimmedQuery = searchInput.trim()
+    setActiveRequest((prev) => ({
+      query: trimmedQuery,
+      attempt: prev.attempt + 1,
+    }))
+  }
 
   function handleRetry() {
-    setReloadAttempt((attempt) => attempt + 1)
+    setActiveRequest((prev) => ({
+      query: prev.query,
+      attempt: prev.attempt + 1,
+    }))
   }
 
   return (
@@ -171,6 +204,34 @@ export default function UpcomingEventsDashboard({
           Upcoming events
         </h2>
       </div>
+
+      <form
+        aria-label="Search upcoming events"
+        onSubmit={handleSearchSubmit}
+        className="flex flex-col gap-3 rounded-2xl border border-amber-500/20 bg-[#12100e] p-4 sm:flex-row sm:items-end sm:p-5"
+      >
+        <div className="min-w-0 flex-1">
+          <label htmlFor="event-name-search" className="block text-sm font-medium text-stone-200">
+            Event name
+          </label>
+          <input
+            id="event-name-search"
+            name="name"
+            type="text"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Search by event name"
+            className="mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] sm:text-sm"
+          />
+        </div>
+
+        <button
+          type="submit"
+          className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-400 px-5 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+        >
+          Search
+        </button>
+      </form>
 
       {state.status === 'loading' && (
         <div
@@ -200,7 +261,11 @@ export default function UpcomingEventsDashboard({
 
       {state.status === 'loaded' && state.events.length === 0 && (
         <div className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center">
-          <p className="text-base font-medium text-stone-300">No upcoming events yet.</p>
+          <p className="text-base font-medium text-stone-300">
+            {activeRequest.query.length > 0
+              ? `No upcoming events match "${activeRequest.query}".`
+              : 'No upcoming events yet.'}
+          </p>
         </div>
       )}
 
@@ -269,4 +334,3 @@ export default function UpcomingEventsDashboard({
     </section>
   )
 }
-
