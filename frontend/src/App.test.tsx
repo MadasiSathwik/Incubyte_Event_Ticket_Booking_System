@@ -90,3 +90,82 @@ test('first-time visitor opens Create account form and registers via POST /api/a
     fetchMock.mockRestore()
   }
 })
+
+test('signed-in customer reaches the Upcoming events dashboard loaded with the bearer token', async () => {
+  const email = 'attendee@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-session-bearer-token'
+  const upcomingEvent = {
+    id: 1,
+    event_code: 'EVT-HYD-01',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 5,
+  }
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([upcomingEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await waitFor(() => {
+      const loginCall = fetchMock.mock.calls.find(
+        ([url, options]) =>
+          url === '/api/auth/login' && (options?.method ?? 'GET').toUpperCase() === 'POST',
+      )
+      expect(loginCall).toBeDefined()
+    })
+
+    const dashboardHeading = await screen.findByRole('heading', { name: /^upcoming events$/i })
+    const eventName = await screen.findByText('Hyderabad Jazz Night')
+    const eventVenue = await screen.findByText(/City Hall/)
+
+    expect(dashboardHeading.compareDocumentPosition(eventName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(dashboardHeading.compareDocumentPosition(eventVenue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const eventsCall = fetchMock.mock.calls.find(
+      ([url, options]) =>
+        url === '/api/events' && (options?.method ?? 'GET').toUpperCase() === 'GET',
+    )
+    expect(eventsCall).toBeDefined()
+    if (!eventsCall) {
+      throw new Error('Expected GET /api/events to be called')
+    }
+    expect(new Headers(eventsCall[1]?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
