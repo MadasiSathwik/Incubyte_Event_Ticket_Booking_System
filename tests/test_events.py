@@ -205,3 +205,42 @@ def test_admin_can_update_event_venue_and_price(tmp_path, monkeypatch):
     assert saved_event["ticket_price"] == "199.75"
     assert saved_event["event_code"] == event["event_code"]
     assert saved_event["seats_available"] == event["seats_available"]
+
+
+def test_admin_can_delete_an_unbooked_event(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    event = {
+        "event_code": "EVT-DELETE-01",
+        "name": "Evening Jazz",
+        "venue": "Maple Hall",
+        "category": "music",
+        "starts_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
+        "ticket_price": "249.50",
+        "seats_available": 30,
+    }
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "delete-admin@example.com", admin_database_path=database_path
+        )
+        first = client.post("/api/events", headers=admin_headers, json=event)
+        assert first.status_code == status.HTTP_201_CREATED
+        first_id = first.json()["id"]
+
+        second = client.post(
+            "/api/events", headers=admin_headers, json={**event, "event_code": "EVT-DELETE-02"}
+        )
+        assert second.status_code == status.HTTP_201_CREATED
+        second_id = second.json()["id"]
+
+        deleted = client.delete(f"/api/events/{first_id}", headers=admin_headers)
+        assert deleted.status_code == status.HTTP_204_NO_CONTENT
+        assert deleted.content == b""
+
+        listed = client.get("/api/events", headers=admin_headers)
+        assert listed.status_code == status.HTTP_200_OK
+
+    events = listed.json()
+    assert isinstance(events, list)
+    assert [item["id"] for item in events] == [second_id]
