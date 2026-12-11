@@ -1,4 +1,5 @@
-import { type FormEvent, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useRef, useState } from 'react'
+import UpcomingEventsDashboard from './UpcomingEventsDashboard'
 
 type AuthMode = 'signIn' | 'register'
 
@@ -260,6 +261,64 @@ export default function App() {
     }
   }
 
+  const clearSession = useCallback((reason?: string) => {
+    setAccessToken(null)
+    setSignedInEmail(null)
+    setPassword('')
+    setRegisterPassword('')
+    setErrorMessage(reason ?? null)
+    setNoticeMessage(null)
+    setRegisterError(null)
+    setMode('signIn')
+  }, [])
+
+  const handleUnauthorized = useCallback(() => {
+    clearSession('Your session expired. Please sign in again.')
+  }, [clearSession])
+
+  const handleSignOut = useCallback(() => {
+    clearSession()
+  }, [clearSession])
+
+  if (accessToken !== null) {
+    return (
+      <div className="min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
+        <header className="border-b border-amber-500/20 bg-[#0d0b09]">
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
+                Box Office
+              </p>
+              <h1 className="text-xl font-black tracking-[-0.03em] text-[#faf7f2] uppercase sm:text-2xl">
+                Event Ticket Booking
+              </h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {signedInEmail !== null && (
+                <span className="text-sm text-stone-300">{signedInEmail}</span>
+              )}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="rounded-lg border border-amber-500/35 bg-transparent px-3.5 py-1.5 text-xs font-semibold tracking-wide text-amber-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-10 lg:py-12">
+          <UpcomingEventsDashboard
+            accessToken={accessToken}
+            onUnauthorized={handleUnauthorized}
+          />
+        </main>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
       <main className="mx-auto flex min-h-screen w-full max-w-6xl items-center px-4 py-6 sm:px-6 lg:px-10 lg:py-12">
@@ -376,15 +435,6 @@ export default function App() {
                         className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
                       >
                         {errorMessage}
-                      </div>
-                    )}
-
-                    {accessToken !== null && signedInEmail !== null && (
-                      <div
-                        role="status"
-                        className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-3.5 py-2.5 text-sm text-amber-100"
-                      >
-                        Signed in as <span className="font-medium text-amber-300">{signedInEmail}</span>.
                       </div>
                     )}
 

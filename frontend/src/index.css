@@ -44,6 +44,17 @@
   }
 }
 
+@keyframes dashboard-card-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .poster-spotlight {
   background: linear-gradient(
     105deg,
@@ -60,6 +71,14 @@
   animation: poster-title-reveal 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.dashboard-reveal {
+  animation: dashboard-card-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.event-card-reveal {
+  animation: dashboard-card-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .stage-ambient-glow {
   background:
     radial-gradient(ellipse 78% 60% at 24% 12%, rgba(245, 158, 11, 0.22), transparent 68%),
@@ -72,7 +91,9 @@
     opacity: 0;
   }
 
-  .poster-title-reveal {
+  .poster-title-reveal,
+  .dashboard-reveal,
+  .event-card-reveal {
     animation: none;
     opacity: 1;
     clip-path: none;
