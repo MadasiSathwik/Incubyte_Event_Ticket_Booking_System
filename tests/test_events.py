@@ -168,3 +168,40 @@ def test_admin_can_add_seats_to_an_event(tmp_path, monkeypatch):
     matching_events = [item for item in listed.json() if item["id"] == event_id]
     assert len(matching_events) == 1
     assert matching_events[0]["seats_available"] == 8
+
+
+def test_admin_can_update_event_venue_and_price(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    event = {
+        "event_code": "EVT-UPDATE-01",
+        "name": "Evening Jazz",
+        "venue": "Hall A",
+        "category": "music",
+        "starts_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
+        "ticket_price": "249.50",
+        "seats_available": 30,
+    }
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "update-admin@example.com", admin_database_path=database_path
+        )
+        created = client.post("/api/events", headers=admin_headers, json=event)
+        assert created.status_code == status.HTTP_201_CREATED
+        event_id = created.json()["id"]
+
+        updated_event = {**event, "venue": "Hall B", "ticket_price": "199.75"}
+        updated = client.put(f"/api/events/{event_id}", headers=admin_headers, json=updated_event)
+        assert updated.status_code == status.HTTP_200_OK
+
+        listed = client.get("/api/events", headers=admin_headers)
+        assert listed.status_code == status.HTTP_200_OK
+
+    matching_events = [item for item in listed.json() if item["id"] == event_id]
+    assert len(matching_events) == 1
+    saved_event = matching_events[0]
+    assert saved_event["venue"] == "Hall B"
+    assert saved_event["ticket_price"] == "199.75"
+    assert saved_event["event_code"] == event["event_code"]
+    assert saved_event["seats_available"] == event["seats_available"]
