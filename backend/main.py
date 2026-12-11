@@ -1,16 +1,20 @@
 import os
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
+from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 app = FastAPI()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class RegistrationRequest(BaseModel):
@@ -36,6 +40,51 @@ def _password_matches(password: str, password_hash: str | None) -> bool:
         return PasswordHasher().verify(password_hash, password)
     except (InvalidHashError, VerificationError):
         return False
+
+
+def _token_hash(token: str) -> str:
+    return sha256(token.encode("ascii")).hexdigest()
+
+
+def require_session_email(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> str:
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None:
+        raise unauthorized
+
+    token = credentials.credentials.strip(" ")
+    if re.fullmatch(r"[A-Za-z0-9._~+/\-]+=*", token) is None:
+        raise unauthorized
+
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        sessions_table = connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sessions'"
+        ).fetchone()
+        if sessions_table is None:
+            raise unauthorized
+
+        session = connection.execute(
+            "SELECT email, expires_at FROM sessions WHERE token_hash = ?", (_token_hash(token),)
+        ).fetchone()
+
+    if session is None:
+        raise unauthorized
+
+    email, expires_at = session
+    try:
+        expiry = datetime.fromisoformat(expires_at)
+    except (TypeError, ValueError):
+        raise unauthorized from None
+    if expiry.tzinfo is None or expiry <= datetime.now(UTC):
+        raise unauthorized
+
+    return email
 
 
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
@@ -84,7 +133,7 @@ def login(credentials: LoginRequest) -> dict[str, str]:
             )
 
         access_token = token_urlsafe(32)
-        token_hash = sha256(access_token.encode("ascii")).hexdigest()
+        token_hash = _token_hash(access_token)
         expires_at = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
         connection.execute(
             """CREATE TABLE IF NOT EXISTS sessions (
@@ -99,3 +148,8 @@ def login(credentials: LoginRequest) -> dict[str, str]:
         )
 
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.get("/api/events")
+def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list:
+    return []
