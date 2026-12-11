@@ -1,8 +1,12 @@
 import os
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from secrets import token_urlsafe
 
 from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel
 
@@ -12,6 +16,26 @@ app = FastAPI()
 class RegistrationRequest(BaseModel):
     email: str
     password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+def _has_password_hash_column(connection: sqlite3.Connection) -> bool:
+    columns = connection.execute("PRAGMA table_info(users)")
+    return any(column[1] == "password_hash" for column in columns)
+
+
+def _password_matches(password: str, password_hash: str | None) -> bool:
+    if password_hash is None:
+        return False
+
+    try:
+        return PasswordHasher().verify(password_hash, password)
+    except (InvalidHashError, VerificationError):
+        return False
 
 
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
@@ -33,8 +57,7 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
                 status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
             )
 
-        column_names = {column[1] for column in connection.execute("PRAGMA table_info(users)")}
-        if "password_hash" not in column_names:
+        if not _has_password_hash_column(connection):
             connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
 
         connection.execute(
@@ -43,3 +66,36 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
         )
 
     return {"email": registration.email}
+
+
+@app.post("/api/auth/login")
+def login(credentials: LoginRequest) -> dict[str, str]:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        user = None
+        if _has_password_hash_column(connection):
+            user = connection.execute(
+                "SELECT password_hash FROM users WHERE email = ? LIMIT 1", (credentials.email,)
+            ).fetchone()
+
+        if user is None or not _password_matches(credentials.password, user[0]):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
+            )
+
+        access_token = token_urlsafe(32)
+        token_hash = sha256(access_token.encode("ascii")).hexdigest()
+        expires_at = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT NOT NULL PRIMARY KEY,
+                email TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            "INSERT INTO sessions (token_hash, email, expires_at) VALUES (?, ?, ?)",
+            (token_hash, credentials.email, expires_at),
+        )
+
+    return {"access_token": access_token, "token_type": "bearer"}
