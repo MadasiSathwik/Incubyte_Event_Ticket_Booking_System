@@ -1,6 +1,6 @@
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from secrets import token_urlsafe
 
 from fastapi import status
@@ -343,3 +343,57 @@ def test_search_combines_venue_and_category_filters(tmp_path, monkeypatch):
 
     assert response.status_code == status.HTTP_200_OK
     assert [item["id"] for item in response.json()] == [first_event_id]
+
+
+def test_search_combines_inclusive_date_and_price_ranges(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    today = datetime.now(UTC).date()
+    first_date = today + timedelta(days=2)
+    last_date = today + timedelta(days=4)
+    events = (
+        ("RANGE-LOWER", first_date, "100.00"),
+        ("RANGE-UPPER", last_date, "250.00"),
+        ("RANGE-EARLY", today + timedelta(days=1), "175.00"),
+        ("RANGE-LATE", today + timedelta(days=5), "175.00"),
+        ("RANGE-BELOW", today + timedelta(days=3), "99.99"),
+        ("RANGE-ABOVE", today + timedelta(days=3), "250.01"),
+    )
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "range-search-admin@example.com", admin_database_path=database_path
+        )
+        created_ids = []
+        for event_code, event_date, price in events:
+            starts_at = datetime.combine(event_date, time(12), tzinfo=UTC)
+            created = client.post(
+                "/api/events",
+                headers=admin_headers,
+                json={
+                    "event_code": event_code,
+                    "name": "Evening Jazz",
+                    "venue": "Maple Hall",
+                    "category": "concert",
+                    "starts_at": starts_at.isoformat(),
+                    "ticket_price": price,
+                    "seats_available": 30,
+                },
+            )
+            assert created.status_code == status.HTTP_201_CREATED
+            created_ids.append(created.json()["id"])
+
+        user_headers = _register_and_log_in(client, "range-search-fan@example.com")
+        response = client.get(
+            "/api/events/search",
+            headers=user_headers,
+            params={
+                "date_from": first_date.isoformat(),
+                "date_to": last_date.isoformat(),
+                "min_price": "100.00",
+                "max_price": "250.00",
+            },
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [event["id"] for event in response.json()] == created_ids[:2]
