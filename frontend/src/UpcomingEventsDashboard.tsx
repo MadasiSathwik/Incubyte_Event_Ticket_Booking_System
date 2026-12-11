@@ -21,18 +21,151 @@ type EventsLoadState =
   | { status: 'loaded'; events: UpcomingEvent[] }
   | { status: 'error'; message: string }
 
+interface EventSearchFilters {
+  name: string
+  venue: string
+  category: string
+  date_from: string
+  date_to: string
+  min_price: string
+  max_price: string
+}
+
 interface EventsRequest {
-  query: string
+  filters: EventSearchFilters
   attempt: number
 }
 
-function buildEventsUrl(trimmedNameQuery: string): string {
-  if (trimmedNameQuery.length === 0) {
-    return '/api/events'
+const EMPTY_FILTERS: EventSearchFilters = {
+  name: '',
+  venue: '',
+  category: '',
+  date_from: '',
+  date_to: '',
+  min_price: '',
+  max_price: '',
+}
+
+const SEARCH_INPUT_CLASS_NAME =
+  'mt-1.5 block w-full min-w-0 rounded-lg border border-stone-700 bg-[#0d0b09] px-3 py-2 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] sm:text-sm'
+
+const FILTER_FIELDS: ReadonlyArray<{
+  key: keyof EventSearchFilters
+  id: string
+  label: string
+  type: 'text' | 'date' | 'number'
+  placeholder?: string
+  min?: string
+  step?: string
+  inputMode?: 'decimal'
+  colSpanClass?: string
+}> = [
+  {
+    key: 'name',
+    id: 'event-name-search',
+    label: 'Event name',
+    type: 'text',
+    placeholder: 'Search by event name',
+    colSpanClass: 'sm:col-span-2',
+  },
+  {
+    key: 'venue',
+    id: 'event-venue-search',
+    label: 'Venue',
+    type: 'text',
+    placeholder: 'Any venue',
+  },
+  {
+    key: 'category',
+    id: 'event-category-search',
+    label: 'Category',
+    type: 'text',
+    placeholder: 'Any category',
+  },
+  {
+    key: 'date_from',
+    id: 'event-date-from-search',
+    label: 'From date',
+    type: 'date',
+  },
+  {
+    key: 'date_to',
+    id: 'event-date-to-search',
+    label: 'To date',
+    type: 'date',
+  },
+  {
+    key: 'min_price',
+    id: 'event-min-price-search',
+    label: 'Minimum price',
+    type: 'number',
+    min: '0',
+    step: '0.01',
+    inputMode: 'decimal',
+    placeholder: '0.00',
+  },
+  {
+    key: 'max_price',
+    id: 'event-max-price-search',
+    label: 'Maximum price',
+    type: 'number',
+    min: '0',
+    step: '0.01',
+    inputMode: 'decimal',
+    placeholder: '0.00',
+  },
+]
+
+function normalizeFilters(filters: EventSearchFilters): EventSearchFilters {
+  return {
+    name: filters.name.trim(),
+    venue: filters.venue.trim(),
+    category: filters.category.trim(),
+    date_from: filters.date_from.trim(),
+    date_to: filters.date_to.trim(),
+    min_price: filters.min_price.trim(),
+    max_price: filters.max_price.trim(),
+  }
+}
+
+function hasActiveFilters(filters: EventSearchFilters): boolean {
+  return Object.values(filters).some((value) => value.length > 0)
+}
+
+function validateFilterRanges(filters: EventSearchFilters): string | null {
+  if (filters.date_from !== '' && filters.date_to !== '' && filters.date_from > filters.date_to) {
+    return 'From date must be on or before To date.'
   }
 
-  const params = new URLSearchParams({ name: trimmedNameQuery })
-  return `/api/events/search?${params.toString()}`
+  const minPrice = filters.min_price !== '' ? Number(filters.min_price) : null
+  const maxPrice = filters.max_price !== '' ? Number(filters.max_price) : null
+
+  if (minPrice !== null && (!Number.isFinite(minPrice) || minPrice < 0)) {
+    return 'Minimum price must be zero or greater.'
+  }
+
+  if (maxPrice !== null && (!Number.isFinite(maxPrice) || maxPrice < 0)) {
+    return 'Maximum price must be zero or greater.'
+  }
+
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+    return 'Minimum price must be less than or equal to Maximum price.'
+  }
+
+  return null
+}
+
+function buildEventsUrl(filters: EventSearchFilters): string {
+  const params = new URLSearchParams()
+
+  for (const [key, value] of Object.entries(filters) as Array<[keyof EventSearchFilters, string]>) {
+    if (value !== '') {
+      params.set(key, value)
+    }
+  }
+
+  const query = params.toString()
+  return query.length > 0 ? `/api/events/search?${query}` : '/api/events'
 }
 
 function formatEventStart(startsAt: string): string {
@@ -90,8 +223,12 @@ export default function UpcomingEventsDashboard({
   accessToken,
   onUnauthorized,
 }: UpcomingEventsDashboardProps) {
-  const [searchInput, setSearchInput] = useState('')
-  const [activeRequest, setActiveRequest] = useState<EventsRequest>({ query: '', attempt: 0 })
+  const [filterInputs, setFilterInputs] = useState<EventSearchFilters>(EMPTY_FILTERS)
+  const [validationError, setValidationError] = useState<string | null>(null)
+  const [activeRequest, setActiveRequest] = useState<EventsRequest>({
+    filters: EMPTY_FILTERS,
+    attempt: 0,
+  })
   const [state, setState] = useState<EventsLoadState>({ status: 'loading' })
   const latestRequestIdRef = useRef(0)
 
@@ -108,7 +245,7 @@ export default function UpcomingEventsDashboard({
       setState({ status: 'loading' })
 
       try {
-        const response = await fetch(buildEventsUrl(activeRequest.query), {
+        const response = await fetch(buildEventsUrl(activeRequest.filters), {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -172,18 +309,36 @@ export default function UpcomingEventsDashboard({
     }
   }, [accessToken, activeRequest, onUnauthorized])
 
+  function updateFilterField(key: keyof EventSearchFilters, value: string) {
+    setFilterInputs((prev) => ({
+      ...prev,
+      [key]: value,
+    }))
+    if (validationError !== null) {
+      setValidationError(null)
+    }
+  }
+
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const trimmedQuery = searchInput.trim()
+
+    const normalized = normalizeFilters(filterInputs)
+    const rangeError = validateFilterRanges(normalized)
+    if (rangeError !== null) {
+      setValidationError(rangeError)
+      return
+    }
+
+    setValidationError(null)
     setActiveRequest((prev) => ({
-      query: trimmedQuery,
+      filters: normalized,
       attempt: prev.attempt + 1,
     }))
   }
 
   function handleRetry() {
     setActiveRequest((prev) => ({
-      query: prev.query,
+      filters: prev.filters,
       attempt: prev.attempt + 1,
     }))
   }
@@ -208,29 +363,47 @@ export default function UpcomingEventsDashboard({
       <form
         aria-label="Search upcoming events"
         onSubmit={handleSearchSubmit}
-        className="flex flex-col gap-3 rounded-2xl border border-amber-500/20 bg-[#12100e] p-4 sm:flex-row sm:items-end sm:p-5"
+        className="space-y-4 rounded-2xl border border-amber-500/20 bg-[#12100e] p-4 sm:p-5"
       >
-        <div className="min-w-0 flex-1">
-          <label htmlFor="event-name-search" className="block text-sm font-medium text-stone-200">
-            Event name
-          </label>
-          <input
-            id="event-name-search"
-            name="name"
-            type="text"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search by event name"
-            className="mt-2 block w-full rounded-lg border border-stone-700 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] sm:text-sm"
-          />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {FILTER_FIELDS.map((field) => (
+            <div key={field.key} className={`min-w-0 ${field.colSpanClass ?? ''}`}>
+              <label htmlFor={field.id} className="block text-sm font-medium text-stone-200">
+                {field.label}
+              </label>
+              <input
+                id={field.id}
+                name={field.key}
+                type={field.type}
+                min={field.min}
+                step={field.step}
+                inputMode={field.inputMode}
+                value={filterInputs[field.key]}
+                onChange={(event) => updateFilterField(field.key, event.target.value)}
+                placeholder={field.placeholder}
+                className={SEARCH_INPUT_CLASS_NAME}
+              />
+            </div>
+          ))}
         </div>
 
-        <button
-          type="submit"
-          className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-400 px-5 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
-        >
-          Search
-        </button>
+        {validationError !== null && (
+          <div
+            role="alert"
+            className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+          >
+            {validationError}
+          </div>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            className="inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-5 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] sm:w-auto"
+          >
+            Search
+          </button>
+        </div>
       </form>
 
       {state.status === 'loading' && (
@@ -262,8 +435,8 @@ export default function UpcomingEventsDashboard({
       {state.status === 'loaded' && state.events.length === 0 && (
         <div className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center">
           <p className="text-base font-medium text-stone-300">
-            {activeRequest.query.length > 0
-              ? `No upcoming events match "${activeRequest.query}".`
+            {hasActiveFilters(activeRequest.filters)
+              ? 'No upcoming events match your search filters.'
               : 'No upcoming events yet.'}
           </p>
         </div>
