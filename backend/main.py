@@ -27,9 +27,8 @@ class LoginRequest(BaseModel):
     password: str
 
 
-def _has_password_hash_column(connection: sqlite3.Connection) -> bool:
-    columns = connection.execute("PRAGMA table_info(users)")
-    return any(column[1] == "password_hash" for column in columns)
+def _user_columns(connection: sqlite3.Connection) -> set[str]:
+    return {column[1] for column in connection.execute("PRAGMA table_info(users)")}
 
 
 def _password_matches(password: str, password_hash: str | None) -> bool:
@@ -87,6 +86,21 @@ def require_session_email(
     return email
 
 
+def require_admin(email: Annotated[str, Depends(require_session_email)]) -> str:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        user = None
+        if "role" in _user_columns(connection):
+            user = connection.execute(
+                "SELECT role FROM users WHERE email = ? LIMIT 1", (email,)
+            ).fetchone()
+
+    if user is None or user[0] != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+
+    return email
+
+
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
 def register(registration: RegistrationRequest) -> dict[str, str]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
@@ -96,7 +110,11 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
         # Keep concurrent registrations from attempting the same schema upgrade.
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
-            "CREATE TABLE IF NOT EXISTS users (email TEXT NOT NULL, password_hash TEXT)"
+            """CREATE TABLE IF NOT EXISTS users (
+                email TEXT NOT NULL,
+                password_hash TEXT,
+                role TEXT NOT NULL DEFAULT 'user'
+            )"""
         )
         existing_user = connection.execute(
             "SELECT 1 FROM users WHERE email = ? LIMIT 1", (registration.email,)
@@ -106,11 +124,14 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
                 status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
             )
 
-        if not _has_password_hash_column(connection):
+        columns = _user_columns(connection)
+        if "password_hash" not in columns:
             connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        if "role" not in columns:
+            connection.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
 
         connection.execute(
-            "INSERT INTO users (email, password_hash) VALUES (?, ?)",
+            "INSERT INTO users (email, password_hash, role) VALUES (?, ?, 'user')",
             (registration.email, password_hash),
         )
 
@@ -122,7 +143,7 @@ def login(credentials: LoginRequest) -> dict[str, str]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection, connection:
         user = None
-        if _has_password_hash_column(connection):
+        if "password_hash" in _user_columns(connection):
             user = connection.execute(
                 "SELECT password_hash FROM users WHERE email = ? LIMIT 1", (credentials.email,)
             ).fetchone()
@@ -153,3 +174,8 @@ def login(credentials: LoginRequest) -> dict[str, str]:
 @app.get("/api/events")
 def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list:
     return []
+
+
+@app.post("/api/events", status_code=status.HTTP_501_NOT_IMPLEMENTED)
+def create_event(_email: Annotated[str, Depends(require_admin)]) -> dict[str, str]:
+    return {"detail": "Event creation is not implemented"}
