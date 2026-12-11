@@ -270,3 +270,128 @@ test('signed-in customer searches upcoming events by name from the dashboard', a
     fetchMock.mockRestore()
   }
 })
+
+test('signed-in customer filters upcoming events using all combined search filters', async () => {
+  const email = 'attendee@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-combined-filter-token'
+  const fromDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const toDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const concertEvent = {
+    id: 1,
+    event_code: 'EVT-HYD-01',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'concert',
+    starts_at: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 5,
+  }
+  const techEvent = {
+    id: 2,
+    event_code: 'EVT-TECH-02',
+    name: 'Tech Meetup',
+    venue: 'Innovation Hub',
+    category: 'tech',
+    starts_at: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '99.00',
+    seats_available: 20,
+  }
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+    const [pathname] = requestUrl.split('?')
+
+    if (pathname === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([concertEvent, techEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (pathname === '/api/events/search' && method === 'GET') {
+      return new Response(JSON.stringify([concertEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await screen.findByText('Hyderabad Jazz Night')
+    await screen.findByText('Tech Meetup')
+
+    fireEvent.change(screen.getByLabelText(/^venue$/i), { target: { value: 'City Hall' } })
+    fireEvent.change(screen.getByLabelText(/^category$/i), { target: { value: 'concert' } })
+    fireEvent.change(screen.getByLabelText(/^from date$/i), { target: { value: fromDate } })
+    fireEvent.change(screen.getByLabelText(/^to date$/i), { target: { value: toDate } })
+    fireEvent.change(screen.getByLabelText(/^minimum price$/i), { target: { value: '100' } })
+    fireEvent.change(screen.getByLabelText(/^maximum price$/i), { target: { value: '250' } })
+    fireEvent.click(screen.getByRole('button', { name: /^search$/i }))
+
+    const findSearchCall = () =>
+      fetchMock.mock.calls.find(([url, options]) => {
+        const requestUrl =
+          typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
+        return (
+          requestUrl.split('?')[0] === '/api/events/search' &&
+          (options?.method ?? 'GET').toUpperCase() === 'GET'
+        )
+      })
+
+    await waitFor(() => {
+      expect(findSearchCall()).toBeDefined()
+    })
+
+    const searchCall = findSearchCall()
+    if (!searchCall) {
+      throw new Error('Expected GET /api/events/search to be called')
+    }
+
+    const searchUrl =
+      typeof searchCall[0] === 'string'
+        ? searchCall[0]
+        : searchCall[0] instanceof URL
+          ? searchCall[0].pathname + searchCall[0].search
+          : searchCall[0].url
+    const searchParams = new URLSearchParams(searchUrl.split('?')[1] ?? '')
+
+    expect(new Headers(searchCall[1]?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+    expect(searchParams.get('venue')).toBe('City Hall')
+    expect(searchParams.get('category')).toBe('concert')
+    expect(searchParams.get('date_from')).toBe(fromDate)
+    expect(searchParams.get('date_to')).toBe(toDate)
+    expect(searchParams.get('min_price')).toBe('100')
+    expect(searchParams.get('max_price')).toBe('250')
+
+    await waitFor(() => {
+      expect(screen.queryByText('Tech Meetup')).toBeNull()
+    })
+    expect(screen.getByText('Hyderabad Jazz Night')).toBeTruthy()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
