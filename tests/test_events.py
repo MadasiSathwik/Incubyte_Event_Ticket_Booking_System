@@ -294,3 +294,52 @@ def test_search_by_name_returns_only_matching_upcoming_events(tmp_path, monkeypa
 
     assert response.status_code == status.HTTP_200_OK
     assert [event["id"] for event in response.json()] == [friday_jazz_id]
+
+
+def test_search_combines_venue_and_category_filters(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    event = {
+        "event_code": "SEARCH-CITY-CONCERT",
+        "name": "City Hall Concert",
+        "venue": "City Hall",
+        "category": "concert",
+        "starts_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "ticket_price": "249.50",
+        "seats_available": 30,
+    }
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "venue-search-admin@example.com", admin_database_path=database_path
+        )
+        first = client.post("/api/events", headers=admin_headers, json=event)
+        assert first.status_code == status.HTTP_201_CREATED
+        first_event_id = first.json()["id"]
+
+        for other_event in (
+            {
+                **event,
+                "event_code": "SEARCH-CITY-CONFERENCE",
+                "name": "City Hall Conference",
+                "category": "conference",
+            },
+            {
+                **event,
+                "event_code": "SEARCH-RIVERSIDE-CONCERT",
+                "name": "Riverside Concert",
+                "venue": "Riverside Arena",
+            },
+        ):
+            created = client.post("/api/events", headers=admin_headers, json=other_event)
+            assert created.status_code == status.HTTP_201_CREATED
+
+        user_headers = _register_and_log_in(client, "venue-search-fan@example.com")
+        response = client.get(
+            "/api/events/search",
+            headers=user_headers,
+            params={"venue": "City Hall", "category": "concert"},
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in response.json()] == [first_event_id]
