@@ -10,7 +10,7 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
@@ -362,6 +362,37 @@ def update_event(
             )
 
     return {"id": updated_event[0], "event_code": updated_event[1]}
+
+
+@app.delete("/api/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(event_id: int, _email: Annotated[str, Depends(require_admin)]) -> Response:
+    event_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    if not 1 <= event_id <= SQLITE_MAX_INTEGER:
+        raise event_not_found
+
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not _table_exists(connection, "events"):
+            raise event_not_found
+
+        event = connection.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone()
+        if event is None:
+            raise event_not_found
+
+        if _table_exists(connection, "bookings"):
+            booking = connection.execute(
+                "SELECT 1 FROM bookings WHERE event_id = ? LIMIT 1", (event_id,)
+            ).fetchone()
+            if booking is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Event cannot be deleted because it has booking history",
+                )
+
+        connection.execute("DELETE FROM events WHERE id = ?", (event_id,))
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.post("/api/events/{event_id}/add-seats")
