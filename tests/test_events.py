@@ -244,3 +244,53 @@ def test_admin_can_delete_an_unbooked_event(tmp_path, monkeypatch):
     events = listed.json()
     assert isinstance(events, list)
     assert [item["id"] for item in events] == [second_id]
+
+
+def test_search_by_name_returns_only_matching_upcoming_events(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    now = datetime.now(UTC)
+    tomorrow = (now + timedelta(days=1)).isoformat()
+    yesterday = (now - timedelta(days=1)).isoformat()
+    event_fields = {"venue": "Maple Hall", "ticket_price": "249.50", "seats_available": 30}
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "search-admin@example.com", admin_database_path=database_path
+        )
+        friday_jazz = client.post(
+            "/api/events",
+            headers=admin_headers,
+            json={
+                **event_fields,
+                "event_code": "SEARCH-JAZZ-FRIDAY",
+                "name": "Friday Jazz Night",
+                "category": "music",
+                "starts_at": tomorrow,
+            },
+        )
+        assert friday_jazz.status_code == status.HTTP_201_CREATED
+        friday_jazz_id = friday_jazz.json()["id"]
+
+        for event_code, name, category, starts_at in (
+            ("SEARCH-TECH", "Tech Meetup", "technology", tomorrow),
+            ("SEARCH-JAZZ-PAST", "Yesterday's Jazz Show", "music", yesterday),
+        ):
+            created = client.post(
+                "/api/events",
+                headers=admin_headers,
+                json={
+                    **event_fields,
+                    "event_code": event_code,
+                    "name": name,
+                    "category": category,
+                    "starts_at": starts_at,
+                },
+            )
+            assert created.status_code == status.HTTP_201_CREATED
+
+        user_headers = _register_and_log_in(client, "search-fan@example.com")
+        response = client.get("/api/events/search", headers=user_headers, params={"name": "jazz"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [event["id"] for event in response.json()] == [friday_jazz_id]
