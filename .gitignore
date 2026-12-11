@@ -13,3 +13,7 @@ __pycache__/
 
 # Local SQLite database
 /tickets.sqlite3
+
+# Frontend dependencies and build output
+/frontend/node_modules/
+/frontend/dist/
