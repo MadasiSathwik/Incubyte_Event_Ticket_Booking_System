@@ -134,3 +134,37 @@ def test_list_events_returns_only_upcoming_events(tmp_path, monkeypatch):
     assert isinstance(events, list)
     assert [event["event_code"] for event in events] == ["FUTURE-01"]
     assert events[0]["id"] == future_event_id
+
+
+def test_admin_can_add_seats_to_an_event(tmp_path, monkeypatch):
+    database_path = tmp_path / "tickets.sqlite3"
+    monkeypatch.setenv("TICKETS_DB_PATH", str(database_path))
+    event = {
+        "event_code": "EVT-ADD-SEATS-01",
+        "name": "Evening Jazz",
+        "venue": "Maple Hall",
+        "category": "music",
+        "starts_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
+        "ticket_price": 249.50,
+        "seats_available": 3,
+    }
+
+    with TestClient(app) as client:
+        admin_headers = _register_and_log_in(
+            client, "seats-admin@example.com", admin_database_path=database_path
+        )
+        created = client.post("/api/events", headers=admin_headers, json=event)
+        assert created.status_code == status.HTTP_201_CREATED
+        event_id = created.json()["id"]
+
+        updated = client.post(
+            f"/api/events/{event_id}/add-seats", headers=admin_headers, json={"seats": 5}
+        )
+        assert updated.status_code == status.HTTP_200_OK
+
+        listed = client.get("/api/events", headers=admin_headers)
+        assert listed.status_code == status.HTTP_200_OK
+
+    matching_events = [item for item in listed.json() if item["id"] == event_id]
+    assert len(matching_events) == 1
+    assert matching_events[0]["seats_available"] == 8
