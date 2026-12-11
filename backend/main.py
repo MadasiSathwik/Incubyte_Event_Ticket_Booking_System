@@ -38,6 +38,10 @@ class EventCreateRequest(BaseModel):
     ticket_price: Decimal = Field(ge=0, le=Decimal(SQLITE_MAX_INTEGER) / 100, decimal_places=2)
     seats_available: int = Field(strict=True, ge=0, le=SQLITE_MAX_INTEGER)
 
+    @property
+    def ticket_price_minor_units(self) -> int:
+        return int(self.ticket_price * 100)
+
     @field_validator("starts_at")
     @classmethod
     def normalize_start_time(cls, starts_at: datetime) -> datetime:
@@ -272,7 +276,6 @@ def create_event(
     event: EventCreateRequest, _email: Annotated[str, Depends(require_admin)]
 ) -> dict[str, int | str]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    price_minor_units = int(event.ticket_price * 100)
     with closing(sqlite3.connect(database_path)) as connection, connection:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS events (
@@ -298,7 +301,7 @@ def create_event(
                 event.venue,
                 event.category,
                 event.starts_at.isoformat(),
-                price_minor_units,
+                event.ticket_price_minor_units,
                 event.seats_available,
             ),
         ).fetchone()
@@ -308,6 +311,57 @@ def create_event(
             )
 
     return {"id": created_event[0], "event_code": event.event_code}
+
+
+@app.put("/api/events/{event_id}")
+def update_event(
+    event_id: int, event: EventCreateRequest, _email: Annotated[str, Depends(require_admin)]
+) -> dict[str, int | str]:
+    event_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    if not 1 <= event_id <= SQLITE_MAX_INTEGER:
+        raise event_not_found
+
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not _table_exists(connection, "events"):
+            raise event_not_found
+
+        try:
+            updated_event = connection.execute(
+                """UPDATE events
+                   SET event_code = ?, name = ?, venue = ?, category = ?, starts_at = ?,
+                       ticket_price_minor_units = ?
+                   WHERE id = ? AND seats_available = ?
+                   RETURNING id, event_code""",
+                (
+                    event.event_code,
+                    event.name,
+                    event.venue,
+                    event.category,
+                    event.starts_at.isoformat(),
+                    event.ticket_price_minor_units,
+                    event_id,
+                    event.seats_available,
+                ),
+            ).fetchone()
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Event code already exists"
+            ) from None
+
+        if updated_event is None:
+            existing_event = connection.execute("SELECT 1 FROM events WHERE id = ?", (event_id,))
+            if existing_event.fetchone() is None:
+                raise event_not_found
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Seat availability does not match the current count",
+            )
+
+    return {"id": updated_event[0], "event_code": updated_event[1]}
 
 
 @app.post("/api/events/{event_id}/add-seats")
