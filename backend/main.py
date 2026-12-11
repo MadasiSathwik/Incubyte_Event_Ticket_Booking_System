@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import closing
 
 from argon2 import PasswordHasher
-from fastapi import FastAPI, status
+from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel
 
 app = FastAPI()
@@ -25,6 +25,14 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
         connection.execute(
             "CREATE TABLE IF NOT EXISTS users (email TEXT NOT NULL, password_hash TEXT)"
         )
+        existing_user = connection.execute(
+            "SELECT 1 FROM users WHERE email = ? LIMIT 1", (registration.email,)
+        ).fetchone()
+        if existing_user is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
+            )
+
         column_names = {column[1] for column in connection.execute("PRAGMA table_info(users)")}
         if "password_hash" not in column_names:
             connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
