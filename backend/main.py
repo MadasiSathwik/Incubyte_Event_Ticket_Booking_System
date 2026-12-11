@@ -2,7 +2,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -12,11 +12,16 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, field_validator
 
 app = FastAPI()
 bearer_scheme = HTTPBearer(auto_error=False)
 SQLITE_MAX_INTEGER = 2**63 - 1
+TicketPrice = Annotated[Decimal, Field(ge=0, le=Decimal(SQLITE_MAX_INTEGER) / 100, decimal_places=2)]
+
+
+def _price_in_minor_units(price: Decimal) -> int:
+    return int(price * 100)
 
 
 class RegistrationRequest(BaseModel):
@@ -35,12 +40,12 @@ class EventCreateRequest(BaseModel):
     venue: str
     category: str
     starts_at: AwareDatetime
-    ticket_price: Decimal = Field(ge=0, le=Decimal(SQLITE_MAX_INTEGER) / 100, decimal_places=2)
+    ticket_price: TicketPrice
     seats_available: int = Field(strict=True, ge=0, le=SQLITE_MAX_INTEGER)
 
     @property
     def ticket_price_minor_units(self) -> int:
-        return int(self.ticket_price * 100)
+        return _price_in_minor_units(self.ticket_price)
 
     @field_validator("starts_at")
     @classmethod
@@ -238,10 +243,29 @@ def login(credentials: LoginRequest) -> dict[str, str]:
     return {"access_token": access_token, "token_type": "bearer"}
 
 
+def _parse_calendar_date(value: str) -> date:
+    calendar_date = date.fromisoformat(value)
+    if calendar_date.isoformat() != value:
+        raise ValueError("Use YYYY-MM-DD for date bounds")
+    return calendar_date
+
+
+CalendarDate = Annotated[date, BeforeValidator(_parse_calendar_date)]
+
+
 def _list_upcoming_events(
-    *, name: str = "", venue: str = "", category: str = ""
+    *,
+    name: str = "",
+    venue: str = "",
+    category: str = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    min_price: Decimal | None = None,
+    max_price: Decimal | None = None,
 ) -> list[EventListItem]:
     starts_after = datetime.now(UTC).isoformat()
+    starts_from = datetime.combine(date_from, time.min, UTC).isoformat() if date_from else None
+    starts_through = datetime.combine(date_to, time.max, UTC).isoformat() if date_to else None
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
         if not _table_exists(connection, "events"):
@@ -256,8 +280,21 @@ def _list_upcoming_events(
                  AND (:name = '' OR instr(lower(name), lower(:name)) > 0)
                  AND (:venue = '' OR instr(lower(venue), lower(:venue)) > 0)
                  AND (:category = '' OR lower(category) = lower(:category))
+                 AND (:starts_from IS NULL OR starts_at >= :starts_from)
+                 AND (:starts_through IS NULL OR starts_at <= :starts_through)
+                 AND (:min_price_minor_units IS NULL OR ticket_price_minor_units >= :min_price_minor_units)
+                 AND (:max_price_minor_units IS NULL OR ticket_price_minor_units <= :max_price_minor_units)
                ORDER BY starts_at ASC, id ASC""",
-            {"starts_after": starts_after, "name": name, "venue": venue, "category": category},
+            {
+                "starts_after": starts_after,
+                "name": name,
+                "venue": venue,
+                "category": category,
+                "starts_from": starts_from,
+                "starts_through": starts_through,
+                "min_price_minor_units": _price_in_minor_units(min_price) if min_price is not None else None,
+                "max_price_minor_units": _price_in_minor_units(max_price) if max_price is not None else None,
+            },
         ).fetchall()
 
     return [
@@ -286,9 +323,30 @@ def search_events(
     name: str = "",
     venue: str = "",
     category: str = "",
+    date_from: CalendarDate | None = None,
+    date_to: CalendarDate | None = None,
+    min_price: TicketPrice | None = None,
+    max_price: TicketPrice | None = None,
 ) -> list[EventListItem]:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="date_from must be on or before date_to",
+        )
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="min_price must be less than or equal to max_price",
+        )
+
     return _list_upcoming_events(
-        name=name if name.strip() else "", venue=venue.strip(), category=category.strip()
+        name=name if name.strip() else "",
+        venue=venue.strip(),
+        category=category.strip(),
+        date_from=date_from,
+        date_to=date_to,
+        min_price=min_price,
+        max_price=max_price,
     )
 
 
