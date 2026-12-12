@@ -111,6 +111,7 @@ class AddSeatsRequest(BaseModel):
 
 class BookingRequest(BaseModel):
     tickets: int = Field(strict=True, gt=0)
+    expected_ticket_price: TicketPrice | None = None
 
 
 class BookingListItem(BaseModel):
@@ -657,6 +658,12 @@ def book_event(
             raise event_not_found
 
         starts_at, price_minor_units, seats_available = event
+        expected_price = booking.expected_ticket_price
+        if expected_price is not None and _price_in_minor_units(expected_price) != price_minor_units:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Ticket price has changed"
+            )
+
         booked_at = datetime.now(UTC).isoformat()
         if starts_at <= booked_at:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event has already started")
