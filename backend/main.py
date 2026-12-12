@@ -151,13 +151,19 @@ def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
     return table is not None
 
 
-def _increase_available_seats(connection: sqlite3.Connection, event_id: int, seats: int) -> int | None:
+def _increase_available_seats(
+    connection: sqlite3.Connection, event_id: int, seats: int, *, outstanding_tickets: int = 0
+) -> int | None:
+    available_limit = SQLITE_MAX_INTEGER - seats - outstanding_tickets
+    if available_limit < 0:
+        return None
+
     updated_event = connection.execute(
         """UPDATE events
            SET seats_available = seats_available + ?
            WHERE id = ? AND seats_available <= ?
            RETURNING seats_available""",
-        (seats, event_id, SQLITE_MAX_INTEGER - seats),
+        (seats, event_id, available_limit),
     ).fetchone()
     return updated_event[0] if updated_event is not None else None
 
@@ -635,7 +641,20 @@ def add_event_seats(
         if not _table_exists(connection, "events"):
             raise event_not_found
 
-        seats_available = _increase_available_seats(connection, event_id, addition.seats)
+        outstanding_tickets = 0
+        if _table_exists(connection, "bookings"):
+            # Sum in Python so even legacy totals beyond SQLite's integer range stay exact.
+            outstanding_tickets = sum(
+                tickets
+                for (tickets,) in connection.execute(
+                    "SELECT tickets FROM bookings WHERE event_id = ? AND status = 'confirmed'",
+                    (event_id,),
+                )
+            )
+
+        seats_available = _increase_available_seats(
+            connection, event_id, addition.seats, outstanding_tickets=outstanding_tickets
+        )
         if seats_available is None:
             event = connection.execute("SELECT 1 FROM events WHERE id = ?", (event_id,)).fetchone()
             if event is None:
