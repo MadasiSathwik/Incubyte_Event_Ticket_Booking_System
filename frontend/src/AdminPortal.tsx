@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import AdminEventList, { type AdminEventRefreshRequest } from './AdminEventList'
 import EventForm, {
   type EventFormFieldErrors,
   type EventFormValues,
@@ -112,6 +113,10 @@ export default function AdminPortal({
   const [serverFieldErrors, setServerFieldErrors] = useState<EventFormFieldErrors>({})
   const [createdConfirmation, setCreatedConfirmation] =
     useState<CreatedEventConfirmation | null>(null)
+  const [eventListRefresh, setEventListRefresh] = useState<AdminEventRefreshRequest>({
+    attempt: 0,
+    silent: false,
+  })
 
   const submitInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
@@ -258,6 +263,10 @@ export default function AdminPortal({
         ticketPrice: payload.ticket_price,
         seatsAvailable: payload.seats_available,
       })
+      setEventListRefresh((prev) => ({
+        attempt: prev.attempt + 1,
+        silent: true,
+      }))
 
       queueMicrotask(() => {
         confirmationRef.current?.focus()
@@ -418,6 +427,12 @@ export default function AdminPortal({
           onCancel={handleCancelCreateForm}
         />
       )}
+
+      <AdminEventList
+        accessToken={accessToken}
+        refreshRequest={eventListRefresh}
+        onUnauthorized={onUnauthorized}
+      />
     </section>
   )
 }

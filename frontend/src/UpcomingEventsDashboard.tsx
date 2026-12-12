@@ -181,7 +181,7 @@ function buildEventsUrl(filters: EventSearchFilters): string {
   return query.length > 0 ? `/api/events/search?${query}` : '/api/events'
 }
 
-function formatAvailableSeats(seatsAvailable: number): string {
+export function formatAvailableSeats(seatsAvailable: number): string {
   return `${seatsAvailable} ${seatsAvailable === 1 ? 'seat' : 'seats'} available`
 }
 
@@ -202,7 +202,7 @@ function parseTicketQuantity(rawValue: string, seatsAvailable: number): number |
   return parsed
 }
 
-function isUpcomingEvent(value: unknown): value is UpcomingEvent {
+export function isUpcomingEvent(value: unknown): value is UpcomingEvent {
   if (typeof value !== 'object' || value === null) {
     return false
   }

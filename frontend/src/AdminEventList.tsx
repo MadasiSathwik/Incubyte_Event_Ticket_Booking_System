@@ -1,0 +1,318 @@
+import { useEffect, useRef, useState } from 'react'
+import { formatDecimalPrice, formatLocalDateTime } from './formatting'
+import {
+  formatAvailableSeats,
+  isUpcomingEvent,
+  type UpcomingEvent,
+} from './UpcomingEventsDashboard'
+
+export interface AdminEventRefreshRequest {
+  attempt: number
+  silent: boolean
+}
+
+interface AdminEventListProps {
+  accessToken: string
+  refreshRequest: AdminEventRefreshRequest
+  onUnauthorized: () => void
+}
+
+type AdminEventsLoadState =
+  | { status: 'loading' }
+  | { status: 'loaded'; events: UpcomingEvent[] }
+  | { status: 'error'; message: string }
+
+interface SeatIndicatorStyle {
+  label: string
+  badgeClass: string
+  dotClass: string
+}
+
+function getSeatIndicator(seatsAvailable: number): SeatIndicatorStyle {
+  if (seatsAvailable <= 0) {
+    return {
+      label: 'Sold out',
+      badgeClass: 'border-rose-500/40 bg-rose-950/45 text-rose-200',
+      dotClass: 'bg-rose-400',
+    }
+  }
+  if (seatsAvailable <= 10) {
+    return {
+      label: 'Limited seats',
+      badgeClass: 'border-amber-400/50 bg-amber-400/15 text-amber-200',
+      dotClass: 'bg-amber-300',
+    }
+  }
+  return {
+    label: 'Seats open',
+    badgeClass: 'border-emerald-500/35 bg-emerald-950/40 text-emerald-200',
+    dotClass: 'bg-emerald-400',
+  }
+}
+
+function AdminEventCard({ event }: { event: UpcomingEvent }) {
+  const seatIndicator = getSeatIndicator(event.seats_available)
+
+  return (
+    <li className="event-card-reveal relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-amber-400/45 hover:shadow-[0_28px_72px_-24px_rgba(245,158,11,0.22)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-6">
+      <div
+        aria-hidden="true"
+        className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-60"
+      />
+
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-mono text-xs font-semibold tracking-[0.18em] text-amber-300 uppercase">
+              {event.event_code}
+            </p>
+            <h4 className="mt-1 text-xl font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-2xl">
+              {event.name}
+            </h4>
+          </div>
+
+          <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-amber-300 capitalize">
+            {event.category}
+          </span>
+        </div>
+
+        <dl className="grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-4 text-sm sm:grid-cols-2">
+          <div className="min-w-0">
+            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+              Venue
+            </dt>
+            <dd className="mt-1 font-medium text-stone-100">{event.venue}</dd>
+          </div>
+
+          <div className="min-w-0">
+            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+              Starts
+            </dt>
+            <dd className="mt-1 font-medium text-stone-100">
+              <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
+            </dd>
+          </div>
+
+          <div className="min-w-0">
+            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+              Ticket price
+            </dt>
+            <dd className="mt-1 font-semibold text-amber-300">
+              {formatDecimalPrice(event.ticket_price)}
+            </dd>
+          </div>
+
+          <div className="min-w-0">
+            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+              Available seats
+            </dt>
+            <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium text-stone-100">
+              <span>{formatAvailableSeats(event.seats_available)}</span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${seatIndicator.badgeClass}`}
+              >
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${seatIndicator.dotClass}`} />
+                {seatIndicator.label}
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </li>
+  )
+}
+
+export default function AdminEventList({
+  accessToken,
+  refreshRequest,
+  onUnauthorized,
+}: AdminEventListProps) {
+  const [state, setState] = useState<AdminEventsLoadState>({ status: 'loading' })
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const [retryAttempt, setRetryAttempt] = useState(0)
+
+  const latestRequestIdRef = useRef(0)
+  const hasLoadedEventsRef = useRef(false)
+  const previousTokenRef = useRef<string | null>(null)
+  const previousRetryRef = useRef(0)
+
+  useEffect(() => {
+    const tokenChanged = previousTokenRef.current !== accessToken
+    previousTokenRef.current = accessToken
+
+    const isExplicitRetry = previousRetryRef.current !== retryAttempt
+    previousRetryRef.current = retryAttempt
+
+    if (tokenChanged) {
+      hasLoadedEventsRef.current = false
+    }
+
+    const useSilentRefresh =
+      !tokenChanged && !isExplicitRetry && refreshRequest.silent && hasLoadedEventsRef.current
+
+    const controller = new AbortController()
+    const requestId = latestRequestIdRef.current + 1
+    latestRequestIdRef.current = requestId
+    let active = true
+
+    const isCurrentRequest = () =>
+      active && !controller.signal.aborted && latestRequestIdRef.current === requestId
+
+    async function fetchAdminEvents() {
+      setRefreshError(null)
+      if (!useSilentRefresh) {
+        hasLoadedEventsRef.current = false
+        setState({ status: 'loading' })
+      }
+
+      const applyLoadFailure = (message: string) => {
+        if (useSilentRefresh && hasLoadedEventsRef.current) {
+          setRefreshError(message)
+        } else {
+          hasLoadedEventsRef.current = false
+          setState({ status: 'error', message })
+        }
+      }
+
+      try {
+        const response = await fetch('/api/events', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+          signal: controller.signal,
+        })
+
+        if (!isCurrentRequest()) {
+          return
+        }
+
+        if (response.status === 401) {
+          onUnauthorized()
+          return
+        }
+
+        if (!response.ok) {
+          applyLoadFailure('Unable to load scheduled events. Please try again.')
+          return
+        }
+
+        let payload: unknown = null
+        try {
+          payload = await response.json()
+        } catch {
+          payload = null
+        }
+
+        if (!isCurrentRequest()) {
+          return
+        }
+
+        if (!Array.isArray(payload) || !payload.every(isUpcomingEvent)) {
+          applyLoadFailure('Received an unexpected event list response. Please try again.')
+          return
+        }
+
+        hasLoadedEventsRef.current = true
+        setRefreshError(null)
+        setState({ status: 'loaded', events: payload })
+      } catch {
+        if (!isCurrentRequest()) {
+          return
+        }
+        applyLoadFailure('Unable to reach the events service. Check your connection and try again.')
+      }
+    }
+
+    void fetchAdminEvents()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [accessToken, onUnauthorized, refreshRequest, retryAttempt])
+
+  function handleRetry() {
+    setRetryAttempt((prev) => prev + 1)
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300/85 uppercase">
+            Schedule Catalog
+          </p>
+          <h3 className="mt-1 text-lg font-extrabold tracking-tight text-[#faf7f2] sm:text-xl">
+            Scheduled events
+          </h3>
+        </div>
+        {state.status === 'loaded' && (
+          <p className="text-xs font-medium tracking-wide text-stone-400 uppercase">
+            {state.events.length} {state.events.length === 1 ? 'upcoming event' : 'upcoming events'}
+          </p>
+        )}
+      </div>
+
+      {refreshError !== null && (
+        <div
+          role="alert"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/35 px-5 py-4 sm:flex-row sm:items-center"
+        >
+          <p className="text-sm text-rose-200">{refreshError}</p>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {state.status === 'loading' && (
+        <div
+          aria-live="polite"
+          aria-busy="true"
+          className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center"
+        >
+          <p className="text-sm font-medium text-amber-200">Loading scheduled events…</p>
+        </div>
+      )}
+
+      {state.status === 'error' && (
+        <div
+          role="alert"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/35 px-6 py-5 sm:flex-row sm:items-center"
+        >
+          <p className="text-sm text-rose-200">{state.message}</p>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {state.status === 'loaded' && state.events.length === 0 && (
+        <div className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center">
+          <p className="text-base font-medium text-stone-300">No upcoming events scheduled yet.</p>
+          <p className="mt-1 text-sm text-stone-400">
+            Use Create event above to publish a new event to the box office.
+          </p>
+        </div>
+      )}
+
+      {state.status === 'loaded' && state.events.length > 0 && (
+        <ul className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
+          {state.events.map((event) => (
+            <AdminEventCard key={event.id} event={event} />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
