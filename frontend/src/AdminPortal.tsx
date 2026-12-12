@@ -3,8 +3,10 @@ import AddSeatsForm from './AddSeatsForm'
 import AdminEventList, {
   type AdminCardAction,
   type AdminEventRefreshRequest,
+  type AdminEventRemovalPatch,
   type AdminEventSeatPatch,
 } from './AdminEventList'
+import DeleteEventDialog from './DeleteEventDialog'
 import EventForm, {
   type EventFormFieldErrors,
   type EventFormValues,
@@ -40,6 +42,12 @@ type EventActionConfirmation =
       name: string
       seatsAdded: number
       seatsAvailable: number
+    }
+  | {
+      kind: 'deleted'
+      id: number
+      eventCode: string
+      name: string
     }
 
 interface EventMutationApiResponse {
@@ -156,6 +164,11 @@ function formatConfirmationCopy(confirmation: EventActionConfirmation): {
           confirmation.seatsAvailable
         } ${confirmation.seatsAvailable === 1 ? 'seat' : 'seats'}.`,
       }
+    case 'deleted':
+      return {
+        eyebrow: 'Event Deleted',
+        message: `Deleted "${confirmation.name}" (${confirmation.eventCode}) from the upcoming schedule.`,
+      }
   }
 }
 
@@ -169,6 +182,8 @@ export default function AdminPortal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [serverFieldErrors, setServerFieldErrors] = useState<EventFormFieldErrors>({})
+  const [deleteTarget, setDeleteTarget] = useState<UpcomingEvent | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [actionConfirmation, setActionConfirmation] =
     useState<EventActionConfirmation | null>(null)
   const [eventListRefresh, setEventListRefresh] = useState<AdminEventRefreshRequest>({
@@ -176,14 +191,17 @@ export default function AdminPortal({
     silent: false,
   })
   const [seatPatch, setSeatPatch] = useState<AdminEventSeatPatch | null>(null)
+  const [removedEventPatch, setRemovedEventPatch] = useState<AdminEventRemovalPatch | null>(null)
 
   const editorSessionCounterRef = useRef(0)
   const seatPatchSeqRef = useRef(0)
+  const removalPatchSeqRef = useRef(0)
   const submitInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
   const submitAbortRef = useRef<AbortController | null>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
   const cardActionTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null)
   const confirmationRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -266,6 +284,31 @@ export default function AdminPortal({
     })
   }
 
+  function handleRequestDelete(event: UpcomingEvent, triggerElement: HTMLButtonElement) {
+    if (submitInFlightRef.current) {
+      return
+    }
+    deleteTriggerRef.current = triggerElement
+    setDeleteError(null)
+    setDeleteTarget(event)
+  }
+
+  function handleCancelDelete() {
+    if (submitInFlightRef.current) {
+      return
+    }
+    const trigger = deleteTriggerRef.current
+    deleteTriggerRef.current = null
+    setDeleteTarget(null)
+    setDeleteError(null)
+
+    queueMicrotask(() => {
+      if (trigger !== null && trigger.isConnected) {
+        trigger.focus()
+      }
+    })
+  }
+
   function handleClearServerError(fieldKey?: keyof EventFormValues) {
     if (submitError !== null) {
       setSubmitError(null)
@@ -281,10 +324,12 @@ export default function AdminPortal({
 
   async function executeAdminMutation(options: {
     url: string
-    method: 'POST' | 'PUT'
-    body: unknown
+    method: 'POST' | 'PUT' | 'DELETE'
+    body?: unknown
     actionNoun: string
     refreshOnNotFound: boolean
+    onErrorMessage?: (message: string) => void
+    onFieldErrors?: (fieldErrors: EventFormFieldErrors) => void
     handleStatusError?: (
       status: number,
       parsedError: { summary: string | null; fieldErrors: EventFormFieldErrors },
@@ -296,38 +341,55 @@ export default function AdminPortal({
       return
     }
 
+    const reportError = options.onErrorMessage ?? setSubmitError
+    const reportFieldErrors = options.onFieldErrors ?? setServerFieldErrors
+
     const controller = new AbortController()
     submitAbortRef.current = controller
     submitInFlightRef.current = true
     setIsSubmitting(true)
     setSubmitError(null)
+    setDeleteError(null)
     setServerFieldErrors({})
 
     try {
-      const response = await fetch(options.url, {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+      }
+      const fetchInit: RequestInit = {
         method: options.method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify(options.body),
+        headers,
         signal: controller.signal,
-      })
+      }
+      if (options.body !== undefined) {
+        headers['Content-Type'] = 'application/json'
+        fetchInit.body = JSON.stringify(options.body)
+      }
+
+      const response = await fetch(options.url, fetchInit)
 
       if (!isMountedRef.current || controller.signal.aborted) {
         return
       }
 
       if (response.status === 401) {
+        setDeleteTarget(null)
         onUnauthorized()
         return
       }
 
+      const hasEmptyBody =
+        response.status === 204 ||
+        response.status === 205 ||
+        response.headers.get('content-length') === '0'
+
       let apiBody: EventMutationApiResponse | null = null
-      try {
-        apiBody = (await response.json()) as EventMutationApiResponse
-      } catch {
-        apiBody = null
+      if (!hasEmptyBody) {
+        try {
+          apiBody = (await response.json()) as EventMutationApiResponse
+        } catch {
+          apiBody = null
+        }
       }
 
       if (!isMountedRef.current || controller.signal.aborted) {
@@ -337,7 +399,7 @@ export default function AdminPortal({
       const parsedError = parseApiErrorDetail(apiBody)
 
       if (response.status === 403) {
-        setSubmitError(
+        reportError(
           parsedError.summary !== null
             ? `${parsedError.summary}. Only administrators can ${options.actionNoun}.`
             : `Admin access required. Only administrators can ${options.actionNoun}.`,
@@ -347,7 +409,7 @@ export default function AdminPortal({
 
       if (options.refreshOnNotFound && response.status === 404) {
         triggerSilentListRefresh()
-        setSubmitError(
+        reportError(
           parsedError.summary !== null
             ? `${parsedError.summary}. The event list has been refreshed.`
             : 'This event could no longer be found. The event list has been refreshed.',
@@ -360,15 +422,15 @@ export default function AdminPortal({
       }
 
       if (response.status === 400 || response.status === 422) {
-        setServerFieldErrors(parsedError.fieldErrors)
-        setSubmitError(
+        reportFieldErrors(parsedError.fieldErrors)
+        reportError(
           parsedError.summary ?? 'Please review the submitted details and fix any validation errors.',
         )
         return
       }
 
       if (!options.isSuccessStatus(response)) {
-        setSubmitError(`Unable to ${options.actionNoun} right now. Please try again.`)
+        reportError(`Unable to ${options.actionNoun} right now. Please try again.`)
         return
       }
 
@@ -377,7 +439,7 @@ export default function AdminPortal({
       if (!isMountedRef.current || controller.signal.aborted) {
         return
       }
-      setSubmitError(
+      reportError(
         'Unable to reach the event management service. Check your connection and try again.',
       )
     } finally {
@@ -522,10 +584,72 @@ export default function AdminPortal({
     })
   }
 
+  async function handleConfirmDelete() {
+    if (deleteTarget === null) {
+      return
+    }
+
+    const targetEvent = deleteTarget
+
+    await executeAdminMutation({
+      url: `/api/events/${targetEvent.id}`,
+      method: 'DELETE',
+      actionNoun: 'delete events',
+      refreshOnNotFound: true,
+      onErrorMessage: (message) => setDeleteError(message),
+      onFieldErrors: () => {},
+      handleStatusError: (status, parsedError) => {
+        if (status !== 409) {
+          return false
+        }
+        setDeleteError(
+          parsedError.summary !== null
+            ? `${parsedError.summary}. Events with booking history cannot be deleted, so this event remains in the schedule.`
+            : 'Events with booking history cannot be deleted. This event remains in the schedule.',
+        )
+        return true
+      },
+      isSuccessStatus: (response) => response.status === 204 || response.ok,
+      onSuccess: () => {
+        removalPatchSeqRef.current += 1
+        setRemovedEventPatch({
+          eventId: targetEvent.id,
+          sequence: removalPatchSeqRef.current,
+        })
+
+        if (
+          (activeEditor.mode === 'edit' || activeEditor.mode === 'addSeats') &&
+          activeEditor.event.id === targetEvent.id
+        ) {
+          cardActionTriggerRef.current = null
+          setActiveEditor({ mode: 'closed' })
+          setSubmitError(null)
+          setServerFieldErrors({})
+        }
+
+        deleteTriggerRef.current = null
+        setDeleteTarget(null)
+        setDeleteError(null)
+        setActionConfirmation({
+          kind: 'deleted',
+          id: targetEvent.id,
+          eventCode: targetEvent.event_code,
+          name: targetEvent.name,
+        })
+
+        queueMicrotask(() => {
+          confirmationRef.current?.focus()
+        })
+      },
+    })
+  }
+
   const activeCardAction: AdminCardAction | null =
-    activeEditor.mode === 'edit' || activeEditor.mode === 'addSeats'
-      ? { eventId: activeEditor.event.id, mode: activeEditor.mode }
-      : null
+    deleteTarget !== null
+      ? { eventId: deleteTarget.id, mode: 'delete' }
+      : activeEditor.mode === 'edit' || activeEditor.mode === 'addSeats'
+        ? { eventId: activeEditor.event.id, mode: activeEditor.mode }
+        : null
   const confirmationCopy =
     actionConfirmation !== null ? formatConfirmationCopy(actionConfirmation) : null
 
@@ -584,7 +708,8 @@ export default function AdminPortal({
             {adminEmail !== null && <span className="text-sm text-stone-300">{adminEmail}</span>}
           </div>
           <p className="text-sm leading-relaxed text-stone-300">
-            Create upcoming events, update scheduled details, or expand available seat capacity.
+            Create upcoming events, update scheduled details, expand seat capacity, or remove
+            unbooked events.
           </p>
         </div>
       </div>
@@ -675,12 +800,24 @@ export default function AdminPortal({
         accessToken={accessToken}
         refreshRequest={eventListRefresh}
         seatPatch={seatPatch}
+        removedEventPatch={removedEventPatch}
         activeCardAction={activeCardAction}
         isMutating={isSubmitting}
         onEditEvent={handleOpenEditForm}
         onAddSeats={handleOpenAddSeatsForm}
+        onDeleteEvent={handleRequestDelete}
         onUnauthorized={onUnauthorized}
       />
+
+      {deleteTarget !== null && (
+        <DeleteEventDialog
+          event={deleteTarget}
+          isDeleting={isSubmitting}
+          errorMessage={deleteError}
+          onCancel={handleCancelDelete}
+          onConfirmDeletion={handleConfirmDelete}
+        />
+      )}
     </section>
   )
 }

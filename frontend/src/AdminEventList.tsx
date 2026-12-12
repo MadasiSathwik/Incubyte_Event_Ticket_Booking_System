@@ -17,19 +17,26 @@ export interface AdminEventSeatPatch {
   sequence: number
 }
 
+export interface AdminEventRemovalPatch {
+  eventId: number
+  sequence: number
+}
+
 export type AdminCardAction = {
   eventId: number
-  mode: 'edit' | 'addSeats'
+  mode: 'edit' | 'addSeats' | 'delete'
 }
 
 interface AdminEventListProps {
   accessToken: string
   refreshRequest: AdminEventRefreshRequest
   seatPatch: AdminEventSeatPatch | null
+  removedEventPatch: AdminEventRemovalPatch | null
   activeCardAction: AdminCardAction | null
   isMutating: boolean
   onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
   onAddSeats: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
+  onDeleteEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
   onUnauthorized: () => void
 }
 
@@ -68,10 +75,11 @@ function getSeatIndicator(seatsAvailable: number): SeatIndicatorStyle {
 
 interface AdminEventCardProps {
   event: UpcomingEvent
-  activeMode: 'edit' | 'addSeats' | null
+  activeMode: 'edit' | 'addSeats' | 'delete' | null
   isMutating: boolean
   onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
   onAddSeats: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
+  onDeleteEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
 }
 
 function AdminEventCard({
@@ -80,9 +88,11 @@ function AdminEventCard({
   isMutating,
   onEditEvent,
   onAddSeats,
+  onDeleteEvent,
 }: AdminEventCardProps) {
   const isEditing = activeMode === 'edit'
   const isAddingSeats = activeMode === 'addSeats'
+  const isDeleting = activeMode === 'delete'
   const isHighlighted = activeMode !== null
   const seatIndicator = getSeatIndicator(event.seats_available)
 
@@ -163,7 +173,9 @@ function AdminEventCard({
               ? 'Editing details'
               : isAddingSeats
                 ? 'Adding seats'
-                : 'Schedule & pricing'}
+                : isDeleting
+                  ? 'Confirming deletion'
+                  : 'Schedule & pricing'}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -192,6 +204,15 @@ function AdminEventCard({
             >
               Edit
             </button>
+            <button
+              type="button"
+              disabled={isMutating}
+              aria-pressed={isDeleting}
+              onClick={(clickEvent) => onDeleteEvent(event, clickEvent.currentTarget)}
+              className="inline-flex items-center justify-center rounded-lg border border-rose-500/45 bg-rose-950/25 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-rose-200 uppercase transition-colors duration-150 hover:border-rose-400 hover:bg-rose-900/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Delete
+            </button>
           </div>
         </div>
       </div>
@@ -203,10 +224,12 @@ export default function AdminEventList({
   accessToken,
   refreshRequest,
   seatPatch,
+  removedEventPatch,
   activeCardAction,
   isMutating,
   onEditEvent,
   onAddSeats,
+  onDeleteEvent,
   onUnauthorized,
 }: AdminEventListProps) {
   const [state, setState] = useState<AdminEventsLoadState>({ status: 'loading' })
@@ -218,6 +241,7 @@ export default function AdminEventList({
   const previousTokenRef = useRef<string | null>(null)
   const previousRetryRef = useRef(0)
   const lastAppliedPatchSeqRef = useRef(0)
+  const lastAppliedRemovalSeqRef = useRef(0)
 
   useEffect(() => {
     if (seatPatch === null || seatPatch.sequence === lastAppliedPatchSeqRef.current) {
@@ -238,6 +262,25 @@ export default function AdminEventList({
       }
     })
   }, [seatPatch])
+
+  useEffect(() => {
+    if (
+      removedEventPatch === null ||
+      removedEventPatch.sequence === lastAppliedRemovalSeqRef.current
+    ) {
+      return
+    }
+    lastAppliedRemovalSeqRef.current = removedEventPatch.sequence
+    setState((prev) => {
+      if (prev.status !== 'loaded') {
+        return prev
+      }
+      return {
+        status: 'loaded',
+        events: prev.events.filter((item) => item.id !== removedEventPatch.eventId),
+      }
+    })
+  }, [removedEventPatch])
 
   useEffect(() => {
     const tokenChanged = previousTokenRef.current !== accessToken
@@ -422,6 +465,7 @@ export default function AdminEventList({
               isMutating={isMutating}
               onEditEvent={onEditEvent}
               onAddSeats={onAddSeats}
+              onDeleteEvent={onDeleteEvent}
             />
           ))}
         </ul>
