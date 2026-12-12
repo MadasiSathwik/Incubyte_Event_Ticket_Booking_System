@@ -1,10 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AdminBookings from './AdminBookings'
 import AdminPortal from './AdminPortal'
 import AuthScreen, { type AuthMode } from './AuthScreen'
 import CustomerHeader, { type CustomerView } from './CustomerHeader'
 import MyBookings from './MyBookings'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
+import { useBookingIdempotencyKey } from './bookingIdempotency'
 
 type AdminView = 'events' | 'bookings'
 type UserRole = 'admin' | 'user'
@@ -79,11 +80,24 @@ export default function App() {
   const [profileAttempt, setProfileAttempt] = useState(0)
   const [customerView, setCustomerView] = useState<CustomerView>('events')
   const [adminView, setAdminView] = useState<AdminView>('events')
+  const [sessionEpoch, setSessionEpoch] = useState(0)
   const submitInFlightRef = useRef(false)
   const signOutInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
   const profileRequestIdRef = useRef(0)
   const sessionEpochRef = useRef(0)
+
+  const bookingSessionKey = accessToken !== null ? `session-${sessionEpoch}` : ''
+  const { getOrCreateIdempotencyKey, clearIdempotencyKey: clearPendingBookingKey } =
+    useBookingIdempotencyKey(bookingSessionKey)
+
+  const bookingIdempotency = useMemo(
+    () => ({
+      getOrCreateIdempotencyKey,
+      clearIdempotencyKey: clearPendingBookingKey,
+    }),
+    [getOrCreateIdempotencyKey, clearPendingBookingKey],
+  )
 
   useEffect(() => {
     isMountedRef.current = true
@@ -166,6 +180,8 @@ export default function App() {
       }
 
       sessionEpochRef.current += 1
+      setSessionEpoch(sessionEpochRef.current)
+      clearPendingBookingKey()
       setProfileState({ status: 'loading' })
       setProfileAttempt(0)
       setCustomerView('events')
@@ -242,6 +258,8 @@ export default function App() {
   const clearSession = useCallback(
     (options?: { error?: string; notice?: string }) => {
       sessionEpochRef.current += 1
+      setSessionEpoch(sessionEpochRef.current)
+      clearPendingBookingKey()
       profileRequestIdRef.current += 1
       setAccessToken(null)
       setSignedInEmail(null)
@@ -256,7 +274,7 @@ export default function App() {
       setRegisterError(null)
       setMode('signIn')
     },
-    [],
+    [clearPendingBookingKey],
   )
 
   const handleUnauthorized = useCallback(() => {
@@ -543,6 +561,7 @@ export default function App() {
           ) : (
             <UpcomingEventsDashboard
               accessToken={accessToken}
+              bookingIdempotency={bookingIdempotency}
               onUnauthorized={handleUnauthorized}
             />
           )}

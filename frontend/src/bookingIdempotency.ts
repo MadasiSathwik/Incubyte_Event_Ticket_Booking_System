@@ -14,8 +14,13 @@ export interface BookingPurchaseIntent {
   expectedTicketPrice: string
 }
 
+export interface BookingIdempotencyController {
+  getOrCreateIdempotencyKey: (intent: BookingPurchaseIntent) => string
+  clearIdempotencyKey: (expectedKey?: string) => void
+}
+
 interface PendingPurchaseKeyRecord {
-  sessionToken: string
+  sessionKey: string
   eventId: number
   quantity: number
   normalizedExpectedPrice: string
@@ -84,11 +89,13 @@ export function isIdempotencyKeyConflictDetail(detail: string): boolean {
  * Stores an in-memory per-session pending booking key, reusing it across unchanged manual retries
  * and generating a new key whenever session, event, quantity, or normalized price changes.
  */
-export function useBookingIdempotencyKey(accessToken: string) {
+export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotencyController {
   const pendingKeyRef = useRef<PendingPurchaseKeyRecord | null>(null)
 
-  const clearIdempotencyKey = useCallback(() => {
-    pendingKeyRef.current = null
+  const clearIdempotencyKey = useCallback((expectedKey?: string) => {
+    if (expectedKey === undefined || pendingKeyRef.current?.key === expectedKey) {
+      pendingKeyRef.current = null
+    }
   }, [])
 
   useEffect(() => {
@@ -96,16 +103,20 @@ export function useBookingIdempotencyKey(accessToken: string) {
     return () => {
       pendingKeyRef.current = null
     }
-  }, [accessToken])
+  }, [sessionKey])
 
   const getOrCreateIdempotencyKey = useCallback(
     (intent: BookingPurchaseIntent): string => {
+      if (sessionKey.length === 0) {
+        return generateIdempotencyKey()
+      }
+
       const normalizedExpectedPrice = normalizePurchaseExpectedPrice(intent.expectedTicketPrice)
       const existing = pendingKeyRef.current
 
       if (
         existing !== null &&
-        existing.sessionToken === accessToken &&
+        existing.sessionKey === sessionKey &&
         existing.eventId === intent.eventId &&
         existing.quantity === intent.quantity &&
         existing.normalizedExpectedPrice === normalizedExpectedPrice
@@ -115,7 +126,7 @@ export function useBookingIdempotencyKey(accessToken: string) {
 
       const nextKey = generateIdempotencyKey()
       pendingKeyRef.current = {
-        sessionToken: accessToken,
+        sessionKey,
         eventId: intent.eventId,
         quantity: intent.quantity,
         normalizedExpectedPrice,
@@ -123,7 +134,7 @@ export function useBookingIdempotencyKey(accessToken: string) {
       }
       return nextKey
     },
-    [accessToken],
+    [sessionKey],
   )
 
   return {

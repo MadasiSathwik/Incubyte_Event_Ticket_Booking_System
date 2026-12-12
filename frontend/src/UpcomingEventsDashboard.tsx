@@ -5,6 +5,7 @@ import EventSearchControls, { type EventSearchFilters } from './EventSearchContr
 import FeaturedEventHero from './FeaturedEventHero'
 import PriceChangeDialog from './PriceChangeDialog'
 import {
+  type BookingIdempotencyController,
   IDEMPOTENCY_KEY_HEADER,
   isAmbiguousBookingOutcomeStatus,
   isIdempotencyKeyConflictDetail,
@@ -26,6 +27,7 @@ export interface UpcomingEvent {
 
 interface UpcomingEventsDashboardProps {
   accessToken: string
+  bookingIdempotency?: BookingIdempotencyController
   onUnauthorized: () => void
 }
 
@@ -197,6 +199,7 @@ async function fetchEventsFromApi(
 
 export default function UpcomingEventsDashboard({
   accessToken,
+  bookingIdempotency: externalBookingIdempotency,
   onUnauthorized,
 }: UpcomingEventsDashboardProps) {
   const [filterInputs, setFilterInputs] = useState<EventSearchFilters>(EMPTY_FILTERS)
@@ -223,7 +226,11 @@ export default function UpcomingEventsDashboard({
   const bookingSessionEpochRef = useRef(0)
   const isMountedRef = useRef(true)
   const bookTriggerRef = useRef<HTMLElement | null>(null)
-  const { getOrCreateIdempotencyKey, clearIdempotencyKey } = useBookingIdempotencyKey(accessToken)
+  const localBookingIdempotency = useBookingIdempotencyKey(
+    externalBookingIdempotency === undefined ? accessToken : '',
+  )
+  const { getOrCreateIdempotencyKey, clearIdempotencyKey } =
+    externalBookingIdempotency ?? localBookingIdempotency
 
   useEffect(() => {
     isMountedRef.current = true
@@ -489,6 +496,7 @@ export default function UpcomingEventsDashboard({
     fromPriceDialog: boolean
     filtersSnapshot: EventSearchFilters
     sessionEpoch: number
+    idempotencyKey: string
   }) {
     const resolution = await retrieveLatestEventForPriceConflict(
       options.targetEvent.id,
@@ -499,7 +507,7 @@ export default function UpcomingEventsDashboard({
     }
 
     if (resolution.outcome === 'unauthorized') {
-      clearIdempotencyKey()
+      clearIdempotencyKey(options.idempotencyKey)
       setPriceChangePrompt(null)
       setPriceDialogError(null)
       bookTriggerRef.current = null
@@ -643,7 +651,7 @@ export default function UpcomingEventsDashboard({
       }
 
       if (response.status === 401) {
-        clearIdempotencyKey()
+        clearIdempotencyKey(idempotencyKey)
         setDrawerEventSnapshot(null)
         setPriceChangePrompt(null)
         setPriceDialogError(null)
@@ -664,7 +672,7 @@ export default function UpcomingEventsDashboard({
       }
 
       if (response.status === 409) {
-        clearIdempotencyKey()
+        clearIdempotencyKey(idempotencyKey)
         const conflictDetail =
           typeof payload?.detail === 'string' && payload.detail.trim().length > 0
             ? payload.detail.trim()
@@ -679,6 +687,7 @@ export default function UpcomingEventsDashboard({
             fromPriceDialog: options.fromPriceDialog,
             filtersSnapshot,
             sessionEpoch,
+            idempotencyKey,
           })
           return
         }
@@ -689,7 +698,7 @@ export default function UpcomingEventsDashboard({
           return
         }
         if (refreshResult.status === 'unauthorized') {
-          clearIdempotencyKey()
+          clearIdempotencyKey(idempotencyKey)
           setDrawerEventSnapshot(null)
           setPriceChangePrompt(null)
           setPriceDialogError(null)
@@ -728,7 +737,7 @@ export default function UpcomingEventsDashboard({
       }
 
       if (response.status === 404) {
-        clearIdempotencyKey()
+        clearIdempotencyKey(idempotencyKey)
         const notFoundDetail =
           typeof payload?.detail === 'string' && payload.detail.trim().length > 0
             ? payload.detail.trim()
@@ -739,7 +748,7 @@ export default function UpcomingEventsDashboard({
           return
         }
         if (refreshResult.status === 'unauthorized') {
-          clearIdempotencyKey()
+          clearIdempotencyKey(idempotencyKey)
           setDrawerEventSnapshot(null)
           setPriceChangePrompt(null)
           setPriceDialogError(null)
@@ -761,7 +770,7 @@ export default function UpcomingEventsDashboard({
 
       if (response.status !== 201) {
         if (!isAmbiguousBookingOutcomeStatus(response.status) && response.status < 500) {
-          clearIdempotencyKey()
+          clearIdempotencyKey(idempotencyKey)
         }
         const failureMessage = 'Unable to complete booking. Please try again.'
         if (options.fromPriceDialog) {
@@ -782,7 +791,7 @@ export default function UpcomingEventsDashboard({
         return
       }
 
-      clearIdempotencyKey()
+      clearIdempotencyKey(idempotencyKey)
       setDrawerEventSnapshot(null)
       setPriceChangePrompt(null)
       setPriceDialogError(null)
