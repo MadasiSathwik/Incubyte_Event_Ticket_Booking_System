@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from secrets import token_urlsafe
-from typing import Annotated
+from typing import Annotated, Literal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -186,8 +186,11 @@ def require_admin(email: Annotated[str, Depends(require_session_email)]) -> str:
     return email
 
 
-@app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
-def register(registration: RegistrationRequest) -> dict[str, str]:
+class EmailAlreadyRegisteredError(Exception):
+    pass
+
+
+def create_account(registration: RegistrationRequest, *, role: Literal["user", "admin"]) -> None:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     password_hash = PasswordHasher().hash(registration.password)
 
@@ -205,9 +208,7 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
             "SELECT 1 FROM users WHERE email = ? LIMIT 1", (registration.email,)
         ).fetchone()
         if existing_user is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
-            )
+            raise EmailAlreadyRegisteredError
 
         columns = _user_columns(connection)
         if "password_hash" not in columns:
@@ -216,9 +217,19 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
             connection.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
 
         connection.execute(
-            "INSERT INTO users (email, password_hash, role) VALUES (?, ?, 'user')",
-            (registration.email, password_hash),
+            "INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)",
+            (registration.email, password_hash, role),
         )
+
+
+@app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
+def register(registration: RegistrationRequest) -> dict[str, str]:
+    try:
+        create_account(registration, role="user")
+    except EmailAlreadyRegisteredError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
+        ) from None
 
     return {"email": registration.email}
 
