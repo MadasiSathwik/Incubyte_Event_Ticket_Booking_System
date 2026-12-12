@@ -4,12 +4,19 @@ import MyBookings from './MyBookings'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
 
 type AuthMode = 'signIn' | 'register'
-type SignedInView = 'events' | 'bookings' | 'admin'
+type CustomerView = 'events' | 'bookings'
+type UserRole = 'admin' | 'user'
 
 interface UserProfile {
   email: string
-  role: string
+  role: UserRole
 }
+
+type ProfileLoadState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'loaded'; profile: UserProfile }
+  | { status: 'error'; message: string }
 
 interface LoginSuccessResponse {
   access_token?: unknown
@@ -118,7 +125,10 @@ function isUserProfile(value: unknown): value is UserProfile {
     return false
   }
   const candidate = value as Record<string, unknown>
-  return typeof candidate.email === 'string' && typeof candidate.role === 'string'
+  return (
+    typeof candidate.email === 'string' &&
+    (candidate.role === 'admin' || candidate.role === 'user')
+  )
 }
 
 export default function App() {
@@ -133,8 +143,9 @@ export default function App() {
   const [registerError, setRegisterError] = useState<string | null>(null)
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null)
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
-  const [signedInView, setSignedInView] = useState<SignedInView>('events')
+  const [profileState, setProfileState] = useState<ProfileLoadState>({ status: 'idle' })
+  const [profileAttempt, setProfileAttempt] = useState(0)
+  const [customerView, setCustomerView] = useState<CustomerView>('events')
   const submitInFlightRef = useRef(false)
   const profileRequestIdRef = useRef(0)
 
@@ -211,8 +222,9 @@ export default function App() {
         return
       }
 
-      setUserProfile(null)
-      setSignedInView('events')
+      setProfileState({ status: 'loading' })
+      setProfileAttempt(0)
+      setCustomerView('events')
       setAccessToken(payload.access_token)
       setSignedInEmail(submittedEmail)
       setPassword('')
@@ -286,8 +298,9 @@ export default function App() {
     profileRequestIdRef.current += 1
     setAccessToken(null)
     setSignedInEmail(null)
-    setUserProfile(null)
-    setSignedInView('events')
+    setProfileState({ status: 'idle' })
+    setProfileAttempt(0)
+    setCustomerView('events')
     setPassword('')
     setRegisterPassword('')
     setErrorMessage(reason ?? null)
@@ -304,9 +317,13 @@ export default function App() {
     clearSession()
   }, [clearSession])
 
+  function handleRetryProfile() {
+    setProfileAttempt((prev) => prev + 1)
+  }
+
   useEffect(() => {
     if (accessToken === null) {
-      setUserProfile(null)
+      setProfileState({ status: 'idle' })
       return
     }
 
@@ -318,7 +335,7 @@ export default function App() {
     const isCurrentProfileRequest = () =>
       active && !controller.signal.aborted && profileRequestIdRef.current === requestId
 
-    setUserProfile(null)
+    setProfileState({ status: 'loading' })
 
     async function loadUserProfile() {
       try {
@@ -340,7 +357,10 @@ export default function App() {
         }
 
         if (!response.ok) {
-          setUserProfile(null)
+          setProfileState({
+            status: 'error',
+            message: 'Unable to verify your account role. Please try again or sign out.',
+          })
           return
         }
 
@@ -356,16 +376,22 @@ export default function App() {
         }
 
         if (!isUserProfile(payload)) {
-          setUserProfile(null)
+          setProfileState({
+            status: 'error',
+            message: 'Received an unexpected account profile response. Please try again.',
+          })
           return
         }
 
-        setUserProfile(payload)
+        setProfileState({ status: 'loaded', profile: payload })
       } catch {
         if (!isCurrentProfileRequest()) {
           return
         }
-        setUserProfile(null)
+        setProfileState({
+          status: 'error',
+          message: 'Unable to reach the account service. Check your connection and try again.',
+        })
       }
     }
 
@@ -375,7 +401,7 @@ export default function App() {
       active = false
       controller.abort()
     }
-  }, [accessToken, handleUnauthorized])
+  }, [accessToken, profileAttempt, handleUnauthorized])
 
   const navButtonClass = (isActive: boolean) =>
     `rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09] ${
@@ -385,10 +411,10 @@ export default function App() {
     }`
 
   if (accessToken !== null) {
-    const isAdmin = userProfile?.role === 'admin'
-    const displayEmail = userProfile?.email ?? signedInEmail
-    const activeView: SignedInView =
-      signedInView === 'admin' && !isAdmin ? 'events' : signedInView
+    const resolvedProfile = profileState.status === 'loaded' ? profileState.profile : null
+    const isAdmin = resolvedProfile?.role === 'admin'
+    const isCustomer = resolvedProfile?.role === 'user'
+    const displayEmail = resolvedProfile?.email ?? signedInEmail
 
     return (
       <div className="min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
@@ -404,31 +430,34 @@ export default function App() {
             </div>
 
             <nav aria-label="Account navigation" className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              <button
-                type="button"
-                aria-pressed={activeView === 'events'}
-                onClick={() => setSignedInView('events')}
-                className={navButtonClass(activeView === 'events')}
-              >
-                Upcoming events
-              </button>
-              <button
-                type="button"
-                aria-pressed={activeView === 'bookings'}
-                onClick={() => setSignedInView('bookings')}
-                className={navButtonClass(activeView === 'bookings')}
-              >
-                My Bookings
-              </button>
               {isAdmin && (
                 <button
                   type="button"
-                  aria-pressed={activeView === 'admin'}
-                  onClick={() => setSignedInView('admin')}
-                  className={navButtonClass(activeView === 'admin')}
+                  aria-current="page"
+                  className={navButtonClass(true)}
                 >
-                  Admin Portal
+                  Event management
                 </button>
+              )}
+              {isCustomer && (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={customerView === 'events'}
+                    onClick={() => setCustomerView('events')}
+                    className={navButtonClass(customerView === 'events')}
+                  >
+                    Upcoming events
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={customerView === 'bookings'}
+                    onClick={() => setCustomerView('bookings')}
+                    className={navButtonClass(customerView === 'bookings')}
+                  >
+                    My Bookings
+                  </button>
+                </>
               )}
               {displayEmail !== null && (
                 <span className="text-sm text-stone-300">{displayEmail}</span>
@@ -445,18 +474,59 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-10 lg:py-12">
-          {activeView === 'admin' && isAdmin ? (
+          {profileState.status === 'error' ? (
+            <section
+              aria-label="Account verification error"
+              className="dashboard-reveal mx-auto max-w-xl rounded-2xl border border-rose-500/40 bg-[#12100e] p-6 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-8"
+            >
+              <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
+                Account Verification
+              </p>
+              <div role="alert" className="mt-3 text-sm leading-relaxed text-rose-200">
+                {profileState.message}
+              </div>
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleRetryProfile}
+                  className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+                >
+                  Sign out
+                </button>
+              </div>
+            </section>
+          ) : profileState.status !== 'loaded' ? (
+            <section
+              role="status"
+              aria-live="polite"
+              aria-busy="true"
+              className="dashboard-reveal mx-auto max-w-xl rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-12 text-center shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)]"
+            >
+              <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
+                Account Verification
+              </p>
+              <p className="mt-2 text-sm font-medium text-amber-100">
+                Loading your workspace…
+              </p>
+            </section>
+          ) : isAdmin ? (
             <AdminPortal
               accessToken={accessToken}
               adminEmail={displayEmail}
               onUnauthorized={handleUnauthorized}
-              onBackToEvents={() => setSignedInView('events')}
             />
-          ) : activeView === 'bookings' ? (
+          ) : customerView === 'bookings' ? (
             <MyBookings
               accessToken={accessToken}
               onUnauthorized={handleUnauthorized}
-              onBackToEvents={() => setSignedInView('events')}
+              onBackToEvents={() => setCustomerView('events')}
             />
           ) : (
             <UpcomingEventsDashboard

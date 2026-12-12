@@ -19,7 +19,6 @@ interface AdminPortalProps {
   accessToken: string
   adminEmail: string | null
   onUnauthorized: () => void
-  onBackToEvents: () => void
 }
 
 type ActiveEventEditor =
@@ -176,7 +175,6 @@ export default function AdminPortal({
   accessToken,
   adminEmail,
   onUnauthorized,
-  onBackToEvents,
 }: AdminPortalProps) {
   const [activeEditor, setActiveEditor] = useState<ActiveEventEditor>({ mode: 'closed' })
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -683,14 +681,6 @@ export default function AdminPortal({
               Create event
             </button>
           )}
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={onBackToEvents}
-            className="inline-flex items-center justify-center rounded-lg border border-amber-500/35 bg-transparent px-4 py-2 text-xs font-semibold tracking-wide text-amber-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090807] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            Back to events
-          </button>
         </div>
       </div>
 

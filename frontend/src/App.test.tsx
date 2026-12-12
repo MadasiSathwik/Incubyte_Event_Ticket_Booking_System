@@ -1657,6 +1657,17 @@ test('admin deletes an existing upcoming event from the Admin Portal after confi
   }
 })
 
+function createDeferred<T>(): {
+  promise: Promise<T>
+  resolve: (value: T) => void
+} {
+  let resolvePromise: (value: T) => void = () => {}
+  const promise = new Promise<T>((resolve) => {
+    resolvePromise = resolve
+  })
+  return { promise, resolve: resolvePromise }
+}
+
 test('neither dashboard renders while GET /api/auth/me is still pending', async () => {
   const email = 'admin@example.com'
   const password = 'correct-horse-battery-staple'
@@ -1672,10 +1683,7 @@ test('neither dashboard renders while GET /api/auth/me is still pending', async 
     seats_available: 10,
   }
 
-  let resolveProfile: ((response: Response) => void) | null = null
-  const profilePromise = new Promise<Response>((resolve) => {
-    resolveProfile = resolve
-  })
+  const deferredProfile = createDeferred<Response>()
 
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
@@ -1693,7 +1701,7 @@ test('neither dashboard renders while GET /api/auth/me is still pending', async 
     }
 
     if (requestUrl === '/api/auth/me' && method === 'GET') {
-      return profilePromise
+      return deferredProfile.promise
     }
 
     if (requestUrl === '/api/events' && method === 'GET') {
@@ -1729,7 +1737,7 @@ test('neither dashboard renders while GET /api/auth/me is still pending', async 
     expect(screen.queryByRole('button', { name: /^create event$/i })).toBeNull()
     expect(screen.queryByLabelText(/^tickets$/i)).toBeNull()
 
-    resolveProfile?.(
+    deferredProfile.resolve(
       new Response(JSON.stringify({ email, role: 'admin' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1739,7 +1747,7 @@ test('neither dashboard renders while GET /api/auth/me is still pending', async 
     expect(await screen.findByRole('heading', { name: /^event management$/i })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
   } finally {
-    resolveProfile?.(
+    deferredProfile.resolve(
       new Response(JSON.stringify({ detail: 'Cancelled' }), {
         status: 500,
         headers: { 'Content-Type': 'application/json' },
