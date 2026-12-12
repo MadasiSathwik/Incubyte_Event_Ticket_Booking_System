@@ -4,6 +4,13 @@ import EventDiscoveryCard from './EventDiscoveryCard'
 import EventSearchControls, { type EventSearchFilters } from './EventSearchControls'
 import FeaturedEventHero from './FeaturedEventHero'
 import PriceChangeDialog from './PriceChangeDialog'
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  isAmbiguousBookingOutcomeStatus,
+  isIdempotencyKeyConflictDetail,
+  isValidBookingId,
+  useBookingIdempotencyKey,
+} from './bookingIdempotency'
 import { calculateBookingTotalDecimal, formatDecimalPrice } from './formatting'
 
 export interface UpcomingEvent {
@@ -213,8 +220,10 @@ export default function UpcomingEventsDashboard({
 
   const latestRequestIdRef = useRef(0)
   const bookingInFlightRef = useRef(false)
+  const bookingSessionEpochRef = useRef(0)
   const isMountedRef = useRef(true)
   const bookTriggerRef = useRef<HTMLElement | null>(null)
+  const { getOrCreateIdempotencyKey, clearIdempotencyKey } = useBookingIdempotencyKey(accessToken)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -222,6 +231,18 @@ export default function UpcomingEventsDashboard({
       isMountedRef.current = false
     }
   }, [])
+
+  useEffect(() => {
+    bookingSessionEpochRef.current += 1
+    bookingInFlightRef.current = false
+    setDrawerEventSnapshot(null)
+    setPriceChangePrompt(null)
+    setPriceDialogError(null)
+    setPendingBookingEventId(null)
+    setIsConfirmingPriceChange(false)
+    setBookingConfirmation(null)
+    bookTriggerRef.current = null
+  }, [accessToken])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -467,16 +488,18 @@ export default function UpcomingEventsDashboard({
     previousPrice: string
     fromPriceDialog: boolean
     filtersSnapshot: EventSearchFilters
+    sessionEpoch: number
   }) {
     const resolution = await retrieveLatestEventForPriceConflict(
       options.targetEvent.id,
       options.filtersSnapshot,
     )
-    if (!isMountedRef.current) {
+    if (!isMountedRef.current || bookingSessionEpochRef.current !== options.sessionEpoch) {
       return
     }
 
     if (resolution.outcome === 'unauthorized') {
+      clearIdempotencyKey()
       setPriceChangePrompt(null)
       setPriceDialogError(null)
       bookTriggerRef.current = null
@@ -580,6 +603,10 @@ export default function UpcomingEventsDashboard({
       return
     }
 
+    const sessionEpoch = bookingSessionEpochRef.current
+    const isCurrentBookingSession = () =>
+      isMountedRef.current && bookingSessionEpochRef.current === sessionEpoch
+
     const filtersSnapshot = activeRequest.filters
     bookingInFlightRef.current = true
     if (options.fromPriceDialog) {
@@ -592,11 +619,18 @@ export default function UpcomingEventsDashboard({
     }
 
     try {
+      const idempotencyKey = getOrCreateIdempotencyKey({
+        eventId: options.targetEvent.id,
+        quantity: options.quantity,
+        expectedTicketPrice: options.expectedPrice,
+      })
+
       const response = await fetch(`/api/events/${options.targetEvent.id}/book`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
+          [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
         },
         body: JSON.stringify({
           tickets: options.quantity,
@@ -604,11 +638,12 @@ export default function UpcomingEventsDashboard({
         }),
       })
 
-      if (!isMountedRef.current) {
+      if (!isCurrentBookingSession()) {
         return
       }
 
       if (response.status === 401) {
+        clearIdempotencyKey()
         setDrawerEventSnapshot(null)
         setPriceChangePrompt(null)
         setPriceDialogError(null)
@@ -624,11 +659,12 @@ export default function UpcomingEventsDashboard({
         payload = null
       }
 
-      if (!isMountedRef.current) {
+      if (!isCurrentBookingSession()) {
         return
       }
 
       if (response.status === 409) {
+        clearIdempotencyKey()
         const conflictDetail =
           typeof payload?.detail === 'string' && payload.detail.trim().length > 0
             ? payload.detail.trim()
@@ -642,15 +678,18 @@ export default function UpcomingEventsDashboard({
             previousPrice: options.expectedPrice,
             fromPriceDialog: options.fromPriceDialog,
             filtersSnapshot,
+            sessionEpoch,
           })
           return
         }
 
+        const isKeyConflict = isIdempotencyKeyConflictDetail(conflictDetail)
         const refreshResult = await refreshFilteredListSnapshot(filtersSnapshot)
-        if (!isMountedRef.current) {
+        if (!isCurrentBookingSession()) {
           return
         }
         if (refreshResult.status === 'unauthorized') {
+          clearIdempotencyKey()
           setDrawerEventSnapshot(null)
           setPriceChangePrompt(null)
           setPriceDialogError(null)
@@ -681,21 +720,26 @@ export default function UpcomingEventsDashboard({
         } else {
           setDrawerEventSnapshot(null)
         }
-        reportBookingFailure(options.targetEvent.id, conflictDetail, isVisibleInList)
+        const failureMessage = isKeyConflict
+          ? `${conflictDetail}. Check My Bookings before submitting a new request.`
+          : conflictDetail
+        reportBookingFailure(options.targetEvent.id, failureMessage, isVisibleInList)
         return
       }
 
       if (response.status === 404) {
+        clearIdempotencyKey()
         const notFoundDetail =
           typeof payload?.detail === 'string' && payload.detail.trim().length > 0
             ? payload.detail.trim()
             : `${options.targetEvent.name} is no longer available for booking.`
 
         const refreshResult = await refreshFilteredListSnapshot(filtersSnapshot)
-        if (!isMountedRef.current) {
+        if (!isCurrentBookingSession()) {
           return
         }
         if (refreshResult.status === 'unauthorized') {
+          clearIdempotencyKey()
           setDrawerEventSnapshot(null)
           setPriceChangePrompt(null)
           setPriceDialogError(null)
@@ -715,7 +759,10 @@ export default function UpcomingEventsDashboard({
         return
       }
 
-      if (response.status !== 201 && !response.ok) {
+      if (response.status !== 201) {
+        if (!isAmbiguousBookingOutcomeStatus(response.status) && response.status < 500) {
+          clearIdempotencyKey()
+        }
         const failureMessage = 'Unable to complete booking. Please try again.'
         if (options.fromPriceDialog) {
           setPriceDialogError(failureMessage)
@@ -725,7 +772,7 @@ export default function UpcomingEventsDashboard({
         return
       }
 
-      if (typeof payload?.id !== 'number') {
+      if (!isValidBookingId(payload?.id)) {
         const malformedMessage = 'Unexpected response from booking service. Please try again.'
         if (options.fromPriceDialog) {
           setPriceDialogError(malformedMessage)
@@ -735,6 +782,7 @@ export default function UpcomingEventsDashboard({
         return
       }
 
+      clearIdempotencyKey()
       setDrawerEventSnapshot(null)
       setPriceChangePrompt(null)
       setPriceDialogError(null)
@@ -751,7 +799,7 @@ export default function UpcomingEventsDashboard({
       }))
       refreshAvailabilityInBackground()
     } catch {
-      if (!isMountedRef.current) {
+      if (!isCurrentBookingSession()) {
         return
       }
       const networkMessage = 'Unable to reach the booking service. Check your connection and try again.'
@@ -761,12 +809,14 @@ export default function UpcomingEventsDashboard({
         setCardBookingError(options.targetEvent.id, networkMessage)
       }
     } finally {
-      bookingInFlightRef.current = false
-      if (isMountedRef.current) {
-        if (options.fromPriceDialog) {
-          setIsConfirmingPriceChange(false)
-        } else {
-          setPendingBookingEventId(null)
+      if (bookingSessionEpochRef.current === sessionEpoch) {
+        bookingInFlightRef.current = false
+        if (isMountedRef.current) {
+          if (options.fromPriceDialog) {
+            setIsConfirmingPriceChange(false)
+          } else {
+            setPendingBookingEventId(null)
+          }
         }
       }
     }

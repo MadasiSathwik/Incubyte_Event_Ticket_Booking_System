@@ -58,7 +58,9 @@ function getRequestUrl(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
 }
 
-function getCallHeaders(call: [RequestInfo | URL, RequestInit | undefined]): Headers {
+type FetchCall = Parameters<typeof fetch>
+
+function getCallHeaders(call: FetchCall): Headers {
   const [input, init] = call
   if (init?.headers !== undefined) {
     return new Headers(init.headers)
@@ -73,9 +75,7 @@ function getHeaderIgnoreCase(headers: HeadersInit | undefined, headerName: strin
   return new Headers(headers).get(headerName)
 }
 
-function expectValidIdempotencyKey(
-  call: [RequestInfo | URL, RequestInit | undefined],
-): string {
+function expectValidIdempotencyKey(call: FetchCall): string {
   const key = getCallHeaders(call).get('Idempotency-Key')
   expect(typeof key).toBe('string')
   expect(key).not.toBeNull()
