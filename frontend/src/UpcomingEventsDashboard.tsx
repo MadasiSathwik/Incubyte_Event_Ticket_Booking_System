@@ -1,5 +1,10 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { formatDecimalPrice, formatLocalDateTime } from './formatting'
+import PriceChangeDialog from './PriceChangeDialog'
+import {
+  calculateBookingTotalDecimal,
+  formatDecimalPrice,
+  formatLocalDateTime,
+} from './formatting'
 
 export interface UpcomingEvent {
   id: number
@@ -48,6 +53,19 @@ interface BookingApiResponse {
   id?: unknown
   detail?: unknown
 }
+
+interface PriceChangePrompt {
+  event: UpcomingEvent
+  quantity: number
+  previousPrice: string
+  updatedPrice: string
+  revisedTotal: string
+}
+
+type EventsFetchResult =
+  | { status: 'loaded'; events: UpcomingEvent[] }
+  | { status: 'unauthorized' }
+  | { status: 'error'; message: string }
 
 const EMPTY_FILTERS: EventSearchFilters = {
   name: '',
@@ -219,6 +237,54 @@ export function isUpcomingEvent(value: unknown): value is UpcomingEvent {
   )
 }
 
+async function fetchEventsFromApi(
+  url: string,
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<EventsFetchResult> {
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      signal,
+    })
+
+    if (response.status === 401) {
+      return { status: 'unauthorized' }
+    }
+
+    if (!response.ok) {
+      return {
+        status: 'error',
+        message: 'Unable to load upcoming events. Please try again.',
+      }
+    }
+
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      payload = null
+    }
+
+    if (!Array.isArray(payload) || !payload.every(isUpcomingEvent)) {
+      return {
+        status: 'error',
+        message: 'Received an unexpected event list response. Please try again.',
+      }
+    }
+
+    return { status: 'loaded', events: payload }
+  } catch {
+    return {
+      status: 'error',
+      message: 'Unable to reach the events service. Check your connection and try again.',
+    }
+  }
+}
+
 interface EventCardProps {
   event: UpcomingEvent
   quantityInput: string
@@ -371,12 +437,17 @@ export default function UpcomingEventsDashboard({
   const [state, setState] = useState<EventsLoadState>({ status: 'loading' })
   const [ticketQuantities, setTicketQuantities] = useState<Record<number, string>>({})
   const [bookingErrors, setBookingErrors] = useState<Record<number, string>>({})
+  const [dashboardBookingAlert, setDashboardBookingAlert] = useState<string | null>(null)
   const [pendingBookingEventId, setPendingBookingEventId] = useState<number | null>(null)
   const [bookingConfirmation, setBookingConfirmation] = useState<BookingConfirmation | null>(null)
+  const [priceChangePrompt, setPriceChangePrompt] = useState<PriceChangePrompt | null>(null)
+  const [priceDialogError, setPriceDialogError] = useState<string | null>(null)
+  const [isConfirmingPriceChange, setIsConfirmingPriceChange] = useState(false)
 
   const latestRequestIdRef = useRef(0)
   const bookingInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
+  const bookTriggerRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -399,61 +470,27 @@ export default function UpcomingEventsDashboard({
         setState({ status: 'loading' })
       }
 
-      try {
-        const response = await fetch(buildEventsUrl(activeRequest.filters), {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-          signal: controller.signal,
-        })
+      const result = await fetchEventsFromApi(
+        buildEventsUrl(activeRequest.filters),
+        accessToken,
+        controller.signal,
+      )
 
-        if (!isCurrentRequest()) {
-          return
-        }
-
-        if (response.status === 401) {
-          onUnauthorized()
-          return
-        }
-
-        if (!response.ok) {
-          setState({
-            status: 'error',
-            message: 'Unable to load upcoming events. Please try again.',
-          })
-          return
-        }
-
-        let payload: unknown = null
-        try {
-          payload = await response.json()
-        } catch {
-          payload = null
-        }
-
-        if (!isCurrentRequest()) {
-          return
-        }
-
-        if (!Array.isArray(payload) || !payload.every(isUpcomingEvent)) {
-          setState({
-            status: 'error',
-            message: 'Received an unexpected event list response. Please try again.',
-          })
-          return
-        }
-
-        setState({ status: 'loaded', events: payload })
-      } catch {
-        if (!isCurrentRequest()) {
-          return
-        }
-        setState({
-          status: 'error',
-          message: 'Unable to reach the events service. Check your connection and try again.',
-        })
+      if (!isCurrentRequest()) {
+        return
       }
+
+      if (result.status === 'unauthorized') {
+        onUnauthorized()
+        return
+      }
+
+      if (result.status === 'error') {
+        setState({ status: 'error', message: result.message })
+        return
+      }
+
+      setState({ status: 'loaded', events: result.events })
     }
 
     void fetchUpcomingEvents()
@@ -485,6 +522,7 @@ export default function UpcomingEventsDashboard({
     }
 
     setValidationError(null)
+    setDashboardBookingAlert(null)
     setActiveRequest((prev) => ({
       filters: normalized,
       attempt: prev.attempt + 1,
@@ -493,6 +531,7 @@ export default function UpcomingEventsDashboard({
   }
 
   function handleRetry() {
+    setDashboardBookingAlert(null)
     setActiveRequest((prev) => ({
       filters: prev.filters,
       attempt: prev.attempt + 1,
@@ -513,6 +552,7 @@ export default function UpcomingEventsDashboard({
       ...prev,
       [eventId]: value,
     }))
+    setDashboardBookingAlert(null)
     setBookingErrors((prev) => {
       if (!(eventId in prev)) {
         return prev
@@ -541,6 +581,382 @@ export default function UpcomingEventsDashboard({
     })
   }
 
+  function reportBookingFailure(eventId: number, message: string, isVisibleInList: boolean) {
+    if (isVisibleInList) {
+      setDashboardBookingAlert(null)
+      setCardBookingError(eventId, message)
+      return
+    }
+
+    clearCardBookingError(eventId)
+    setDashboardBookingAlert(message)
+  }
+
+  async function refreshFilteredListSnapshot(
+    filtersSnapshot: EventSearchFilters,
+  ): Promise<EventsFetchResult> {
+    const requestId = latestRequestIdRef.current + 1
+    latestRequestIdRef.current = requestId
+
+    const result = await fetchEventsFromApi(buildEventsUrl(filtersSnapshot), accessToken)
+    if (!isMountedRef.current) {
+      return result
+    }
+
+    if (result.status === 'unauthorized') {
+      return result
+    }
+
+    if (result.status === 'loaded' && latestRequestIdRef.current === requestId) {
+      setState({ status: 'loaded', events: result.events })
+    }
+
+    return result
+  }
+
+  async function retrieveLatestEventForPriceConflict(
+    targetEventId: number,
+    filtersSnapshot: EventSearchFilters,
+  ): Promise<
+    | { outcome: 'unauthorized' }
+    | { outcome: 'error'; message: string }
+    | { outcome: 'resolved'; event: UpcomingEvent | null; isVisibleInList: boolean }
+  > {
+    const refreshFailedMessage =
+      'Ticket price changed, and the latest event details could not be loaded. Refresh and try again.'
+
+    const filteredResult = await refreshFilteredListSnapshot(filtersSnapshot)
+    if (!isMountedRef.current) {
+      return { outcome: 'error', message: refreshFailedMessage }
+    }
+
+    if (filteredResult.status === 'unauthorized') {
+      return { outcome: 'unauthorized' }
+    }
+
+    if (filteredResult.status === 'error') {
+      return { outcome: 'error', message: refreshFailedMessage }
+    }
+
+    const visibleEvent = filteredResult.events.find((item) => item.id === targetEventId) ?? null
+    if (visibleEvent !== null) {
+      return { outcome: 'resolved', event: visibleEvent, isVisibleInList: true }
+    }
+
+    if (!hasActiveFilters(filtersSnapshot)) {
+      return { outcome: 'resolved', event: null, isVisibleInList: false }
+    }
+
+    // Preserve active search filters while checking unfiltered /api/events in case the
+    // price increase moved the event outside the customer's active filter thresholds.
+    const unfilteredResult = await fetchEventsFromApi('/api/events', accessToken)
+    if (!isMountedRef.current) {
+      return { outcome: 'error', message: refreshFailedMessage }
+    }
+
+    if (unfilteredResult.status === 'unauthorized') {
+      return { outcome: 'unauthorized' }
+    }
+
+    if (unfilteredResult.status === 'error') {
+      return { outcome: 'error', message: refreshFailedMessage }
+    }
+
+    const fallbackEvent = unfilteredResult.events.find((item) => item.id === targetEventId) ?? null
+    return { outcome: 'resolved', event: fallbackEvent, isVisibleInList: false }
+  }
+
+  async function handlePriceChangeConflict(options: {
+    targetEvent: UpcomingEvent
+    quantity: number
+    previousPrice: string
+    fromPriceDialog: boolean
+    filtersSnapshot: EventSearchFilters
+  }) {
+    const resolution = await retrieveLatestEventForPriceConflict(
+      options.targetEvent.id,
+      options.filtersSnapshot,
+    )
+    if (!isMountedRef.current) {
+      return
+    }
+
+    if (resolution.outcome === 'unauthorized') {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      bookTriggerRef.current = null
+      onUnauthorized()
+      return
+    }
+
+    if (resolution.outcome === 'error') {
+      const visibleInCurrentList =
+        state.status === 'loaded' &&
+        state.events.some((item) => item.id === options.targetEvent.id)
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      reportBookingFailure(options.targetEvent.id, resolution.message, visibleInCurrentList)
+      return
+    }
+
+    const latestEvent = resolution.event
+    if (latestEvent === null) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      bookTriggerRef.current = null
+      reportBookingFailure(
+        options.targetEvent.id,
+        `${options.targetEvent.name} is no longer available for booking.`,
+        false,
+      )
+      return
+    }
+
+    if (hasEventStarted(latestEvent.starts_at)) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      reportBookingFailure(
+        latestEvent.id,
+        `${latestEvent.name} has already started.`,
+        resolution.isVisibleInList,
+      )
+      return
+    }
+
+    if (latestEvent.seats_available <= 0) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      reportBookingFailure(
+        latestEvent.id,
+        `${latestEvent.name} is sold out.`,
+        resolution.isVisibleInList,
+      )
+      return
+    }
+
+    if (options.quantity > latestEvent.seats_available) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      const seatWord = latestEvent.seats_available === 1 ? 'seat remains' : 'seats remain'
+      reportBookingFailure(
+        latestEvent.id,
+        `Only ${latestEvent.seats_available} ${seatWord} for ${latestEvent.name}.`,
+        resolution.isVisibleInList,
+      )
+      return
+    }
+
+    const updatedPrice = formatDecimalPrice(latestEvent.ticket_price)
+    const revisedTotal = calculateBookingTotalDecimal(updatedPrice, options.quantity)
+    if (revisedTotal === null) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      reportBookingFailure(
+        latestEvent.id,
+        'Unable to calculate the updated booking total. Please try again.',
+        resolution.isVisibleInList,
+      )
+      return
+    }
+
+    clearCardBookingError(latestEvent.id)
+    setDashboardBookingAlert(null)
+    setPriceDialogError(
+      options.fromPriceDialog
+        ? 'The ticket price changed again before confirmation. Review the updated price below before confirming.'
+        : null,
+    )
+    setPriceChangePrompt({
+      event: latestEvent,
+      quantity: options.quantity,
+      previousPrice: options.previousPrice,
+      updatedPrice,
+      revisedTotal,
+    })
+  }
+
+  async function submitBookingRequest(options: {
+    targetEvent: UpcomingEvent
+    quantity: number
+    expectedPrice: string
+    fromPriceDialog: boolean
+  }) {
+    if (bookingInFlightRef.current) {
+      return
+    }
+
+    const filtersSnapshot = activeRequest.filters
+    bookingInFlightRef.current = true
+    if (options.fromPriceDialog) {
+      setIsConfirmingPriceChange(true)
+      setPriceDialogError(null)
+    } else {
+      setPendingBookingEventId(options.targetEvent.id)
+      clearCardBookingError(options.targetEvent.id)
+      setDashboardBookingAlert(null)
+    }
+
+    try {
+      const response = await fetch(`/api/events/${options.targetEvent.id}/book`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          tickets: options.quantity,
+          expected_ticket_price: options.expectedPrice,
+        }),
+      })
+
+      if (!isMountedRef.current) {
+        return
+      }
+
+      if (response.status === 401) {
+        setPriceChangePrompt(null)
+        setPriceDialogError(null)
+        bookTriggerRef.current = null
+        onUnauthorized()
+        return
+      }
+
+      let payload: BookingApiResponse | null = null
+      try {
+        payload = (await response.json()) as BookingApiResponse
+      } catch {
+        payload = null
+      }
+
+      if (!isMountedRef.current) {
+        return
+      }
+
+      if (response.status === 409) {
+        const conflictDetail =
+          typeof payload?.detail === 'string' && payload.detail.trim().length > 0
+            ? payload.detail.trim()
+            : 'Unable to complete booking due to a seat or schedule conflict.'
+
+        if (/^ticket price has changed$/i.test(conflictDetail)) {
+          await handlePriceChangeConflict({
+            targetEvent: options.targetEvent,
+            quantity: options.quantity,
+            previousPrice: options.expectedPrice,
+            fromPriceDialog: options.fromPriceDialog,
+            filtersSnapshot,
+          })
+          return
+        }
+
+        const refreshResult = await refreshFilteredListSnapshot(filtersSnapshot)
+        if (!isMountedRef.current) {
+          return
+        }
+        if (refreshResult.status === 'unauthorized') {
+          setPriceChangePrompt(null)
+          setPriceDialogError(null)
+          bookTriggerRef.current = null
+          onUnauthorized()
+          return
+        }
+
+        const isVisibleInList =
+          refreshResult.status === 'loaded'
+            ? refreshResult.events.some((item) => item.id === options.targetEvent.id)
+            : state.status === 'loaded' &&
+              state.events.some((item) => item.id === options.targetEvent.id)
+
+        setPriceChangePrompt(null)
+        setPriceDialogError(null)
+        reportBookingFailure(options.targetEvent.id, conflictDetail, isVisibleInList)
+        return
+      }
+
+      if (response.status === 404) {
+        const notFoundDetail =
+          typeof payload?.detail === 'string' && payload.detail.trim().length > 0
+            ? payload.detail.trim()
+            : `${options.targetEvent.name} is no longer available for booking.`
+
+        const refreshResult = await refreshFilteredListSnapshot(filtersSnapshot)
+        if (!isMountedRef.current) {
+          return
+        }
+        if (refreshResult.status === 'unauthorized') {
+          setPriceChangePrompt(null)
+          setPriceDialogError(null)
+          bookTriggerRef.current = null
+          onUnauthorized()
+          return
+        }
+
+        const isVisibleInList =
+          refreshResult.status === 'loaded' &&
+          refreshResult.events.some((item) => item.id === options.targetEvent.id)
+
+        setPriceChangePrompt(null)
+        setPriceDialogError(null)
+        reportBookingFailure(options.targetEvent.id, notFoundDetail, isVisibleInList)
+        return
+      }
+
+      if (response.status !== 201 && !response.ok) {
+        const failureMessage = 'Unable to complete booking. Please try again.'
+        if (options.fromPriceDialog) {
+          setPriceDialogError(failureMessage)
+        } else {
+          setCardBookingError(options.targetEvent.id, failureMessage)
+        }
+        return
+      }
+
+      if (typeof payload?.id !== 'number') {
+        const malformedMessage = 'Unexpected response from booking service. Please try again.'
+        if (options.fromPriceDialog) {
+          setPriceDialogError(malformedMessage)
+        } else {
+          setCardBookingError(options.targetEvent.id, malformedMessage)
+        }
+        return
+      }
+
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      setDashboardBookingAlert(null)
+      bookTriggerRef.current = null
+      setBookingConfirmation({
+        bookingId: payload.id,
+        eventName: options.targetEvent.name,
+        tickets: options.quantity,
+      })
+      setTicketQuantities((prev) => ({
+        ...prev,
+        [options.targetEvent.id]: '1',
+      }))
+      refreshAvailabilityInBackground()
+    } catch {
+      if (!isMountedRef.current) {
+        return
+      }
+      const networkMessage = 'Unable to reach the booking service. Check your connection and try again.'
+      if (options.fromPriceDialog) {
+        setPriceDialogError(networkMessage)
+      } else {
+        setCardBookingError(options.targetEvent.id, networkMessage)
+      }
+    } finally {
+      bookingInFlightRef.current = false
+      if (isMountedRef.current) {
+        if (options.fromPriceDialog) {
+          setIsConfirmingPriceChange(false)
+        } else {
+          setPendingBookingEventId(null)
+        }
+      }
+    }
+  }
+
   async function handleBookSubmit(event: UpcomingEvent) {
     if (bookingInFlightRef.current) {
       return
@@ -560,87 +976,43 @@ export default function UpcomingEventsDashboard({
       return
     }
 
-    bookingInFlightRef.current = true
-    setPendingBookingEventId(event.id)
-    clearCardBookingError(event.id)
+    bookTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
 
-    try {
-      const response = await fetch(`/api/events/${event.id}/book`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({ tickets: quantity }),
-      })
+    await submitBookingRequest({
+      targetEvent: event,
+      quantity,
+      expectedPrice: formatDecimalPrice(event.ticket_price),
+      fromPriceDialog: false,
+    })
+  }
 
-      if (!isMountedRef.current) {
-        return
-      }
-
-      if (response.status === 401) {
-        onUnauthorized()
-        return
-      }
-
-      let payload: BookingApiResponse | null = null
-      try {
-        payload = (await response.json()) as BookingApiResponse
-      } catch {
-        payload = null
-      }
-
-      if (!isMountedRef.current) {
-        return
-      }
-
-      if (response.status === 409) {
-        const conflictDetail =
-          typeof payload?.detail === 'string' && payload.detail.trim().length > 0
-            ? payload.detail
-            : 'Unable to complete booking due to a seat or schedule conflict.'
-        setCardBookingError(event.id, conflictDetail)
-        refreshAvailabilityInBackground()
-        return
-      }
-
-      if (response.status !== 201 && !response.ok) {
-        setCardBookingError(event.id, 'Unable to complete booking. Please try again.')
-        return
-      }
-
-      if (typeof payload?.id !== 'number') {
-        setCardBookingError(
-          event.id,
-          'Unexpected response from booking service. Please try again.',
-        )
-        return
-      }
-
-      setBookingConfirmation({
-        bookingId: payload.id,
-        eventName: event.name,
-        tickets: quantity,
-      })
-      setTicketQuantities((prev) => ({
-        ...prev,
-        [event.id]: '1',
-      }))
-      refreshAvailabilityInBackground()
-    } catch {
-      if (!isMountedRef.current) {
-        return
-      }
-      setCardBookingError(
-        event.id,
-        'Unable to reach the booking service. Check your connection and try again.',
-      )
-    } finally {
-      bookingInFlightRef.current = false
-      if (isMountedRef.current) {
-        setPendingBookingEventId(null)
-      }
+  function handleCancelPriceChange() {
+    if (bookingInFlightRef.current) {
+      return
     }
+    setPriceChangePrompt(null)
+    setPriceDialogError(null)
+    const trigger = bookTriggerRef.current
+    bookTriggerRef.current = null
+    queueMicrotask(() => {
+      if (trigger !== null && trigger.isConnected) {
+        trigger.focus()
+      }
+    })
+  }
+
+  async function handleConfirmPriceChange() {
+    if (priceChangePrompt === null || bookingInFlightRef.current) {
+      return
+    }
+
+    await submitBookingRequest({
+      targetEvent: priceChangePrompt.event,
+      quantity: priceChangePrompt.quantity,
+      expectedPrice: priceChangePrompt.updatedPrice,
+      fromPriceDialog: true,
+    })
   }
 
   return (
@@ -705,6 +1077,15 @@ export default function UpcomingEventsDashboard({
           </button>
         </div>
       </form>
+
+      {dashboardBookingAlert !== null && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-sm text-rose-200"
+        >
+          {dashboardBookingAlert}
+        </div>
+      )}
 
       {bookingConfirmation !== null && (
         <div
@@ -790,12 +1171,28 @@ export default function UpcomingEventsDashboard({
               quantityInput={ticketQuantities[event.id] ?? '1'}
               bookingError={bookingErrors[event.id] ?? null}
               isPendingThisEvent={pendingBookingEventId === event.id}
-              isAnyBookingPending={pendingBookingEventId !== null}
+              isAnyBookingPending={pendingBookingEventId !== null || isConfirmingPriceChange}
               onQuantityChange={handleTicketQuantityChange}
               onBookSubmit={handleBookSubmit}
             />
           ))}
         </ul>
+      )}
+
+      {priceChangePrompt !== null && (
+        <PriceChangeDialog
+          eventName={priceChangePrompt.event.name}
+          quantity={priceChangePrompt.quantity}
+          previousPrice={priceChangePrompt.previousPrice}
+          updatedPrice={priceChangePrompt.updatedPrice}
+          revisedTotal={priceChangePrompt.revisedTotal}
+          isSubmitting={isConfirmingPriceChange}
+          errorMessage={priceDialogError}
+          onCancel={handleCancelPriceChange}
+          onConfirm={() => {
+            void handleConfirmPriceChange()
+          }}
+        />
       )}
     </section>
   )
