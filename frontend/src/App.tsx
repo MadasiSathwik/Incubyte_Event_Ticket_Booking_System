@@ -1,9 +1,15 @@
-import { type FormEvent, useCallback, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import AdminPortal from './AdminPortal'
 import MyBookings from './MyBookings'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
 
 type AuthMode = 'signIn' | 'register'
-type SignedInView = 'events' | 'bookings'
+type SignedInView = 'events' | 'bookings' | 'admin'
+
+interface UserProfile {
+  email: string
+  role: string
+}
 
 interface LoginSuccessResponse {
   access_token?: unknown
@@ -107,6 +113,14 @@ async function postAuthJson<T>(
   return { response, payload }
 }
 
+function isUserProfile(value: unknown): value is UserProfile {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const candidate = value as Record<string, unknown>
+  return typeof candidate.email === 'string' && typeof candidate.role === 'string'
+}
+
 export default function App() {
   const [mode, setMode] = useState<AuthMode>('signIn')
   const [email, setEmail] = useState('')
@@ -119,8 +133,10 @@ export default function App() {
   const [registerError, setRegisterError] = useState<string | null>(null)
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null)
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [signedInView, setSignedInView] = useState<SignedInView>('events')
   const submitInFlightRef = useRef(false)
+  const profileRequestIdRef = useRef(0)
 
   function openCreateAccount() {
     if (submitInFlightRef.current) {
@@ -195,6 +211,8 @@ export default function App() {
         return
       }
 
+      setUserProfile(null)
+      setSignedInView('events')
       setAccessToken(payload.access_token)
       setSignedInEmail(submittedEmail)
       setPassword('')
@@ -265,8 +283,10 @@ export default function App() {
   }
 
   const clearSession = useCallback((reason?: string) => {
+    profileRequestIdRef.current += 1
     setAccessToken(null)
     setSignedInEmail(null)
+    setUserProfile(null)
     setSignedInView('events')
     setPassword('')
     setRegisterPassword('')
@@ -284,6 +304,79 @@ export default function App() {
     clearSession()
   }, [clearSession])
 
+  useEffect(() => {
+    if (accessToken === null) {
+      setUserProfile(null)
+      return
+    }
+
+    const controller = new AbortController()
+    const requestId = profileRequestIdRef.current + 1
+    profileRequestIdRef.current = requestId
+    let active = true
+
+    const isCurrentProfileRequest = () =>
+      active && !controller.signal.aborted && profileRequestIdRef.current === requestId
+
+    setUserProfile(null)
+
+    async function loadUserProfile() {
+      try {
+        const response = await fetch('/api/auth/me', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+          signal: controller.signal,
+        })
+
+        if (!isCurrentProfileRequest()) {
+          return
+        }
+
+        if (response.status === 401) {
+          handleUnauthorized()
+          return
+        }
+
+        if (!response.ok) {
+          setUserProfile(null)
+          return
+        }
+
+        let payload: unknown = null
+        try {
+          payload = await response.json()
+        } catch {
+          payload = null
+        }
+
+        if (!isCurrentProfileRequest()) {
+          return
+        }
+
+        if (!isUserProfile(payload)) {
+          setUserProfile(null)
+          return
+        }
+
+        setUserProfile(payload)
+      } catch {
+        if (!isCurrentProfileRequest()) {
+          return
+        }
+        setUserProfile(null)
+      }
+    }
+
+    void loadUserProfile()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [accessToken, handleUnauthorized])
+
   const navButtonClass = (isActive: boolean) =>
     `rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09] ${
       isActive
@@ -292,6 +385,11 @@ export default function App() {
     }`
 
   if (accessToken !== null) {
+    const isAdmin = userProfile?.role === 'admin'
+    const displayEmail = userProfile?.email ?? signedInEmail
+    const activeView: SignedInView =
+      signedInView === 'admin' && !isAdmin ? 'events' : signedInView
+
     return (
       <div className="min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
         <header className="border-b border-amber-500/20 bg-[#0d0b09]">
@@ -308,22 +406,32 @@ export default function App() {
             <nav aria-label="Account navigation" className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
-                aria-pressed={signedInView === 'events'}
+                aria-pressed={activeView === 'events'}
                 onClick={() => setSignedInView('events')}
-                className={navButtonClass(signedInView === 'events')}
+                className={navButtonClass(activeView === 'events')}
               >
                 Upcoming events
               </button>
               <button
                 type="button"
-                aria-pressed={signedInView === 'bookings'}
+                aria-pressed={activeView === 'bookings'}
                 onClick={() => setSignedInView('bookings')}
-                className={navButtonClass(signedInView === 'bookings')}
+                className={navButtonClass(activeView === 'bookings')}
               >
                 My Bookings
               </button>
-              {signedInEmail !== null && (
-                <span className="text-sm text-stone-300">{signedInEmail}</span>
+              {isAdmin && (
+                <button
+                  type="button"
+                  aria-pressed={activeView === 'admin'}
+                  onClick={() => setSignedInView('admin')}
+                  className={navButtonClass(activeView === 'admin')}
+                >
+                  Admin Portal
+                </button>
+              )}
+              {displayEmail !== null && (
+                <span className="text-sm text-stone-300">{displayEmail}</span>
               )}
               <button
                 type="button"
@@ -337,16 +445,21 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-10 lg:py-12">
-          {signedInView === 'events' ? (
-            <UpcomingEventsDashboard
-              accessToken={accessToken}
-              onUnauthorized={handleUnauthorized}
+          {activeView === 'admin' && isAdmin ? (
+            <AdminPortal
+              adminEmail={displayEmail}
+              onBackToEvents={() => setSignedInView('events')}
             />
-          ) : (
+          ) : activeView === 'bookings' ? (
             <MyBookings
               accessToken={accessToken}
               onUnauthorized={handleUnauthorized}
               onBackToEvents={() => setSignedInView('events')}
+            />
+          ) : (
+            <UpcomingEventsDashboard
+              accessToken={accessToken}
+              onUnauthorized={handleUnauthorized}
             />
           )}
         </main>
