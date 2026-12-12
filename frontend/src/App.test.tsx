@@ -592,3 +592,134 @@ test('signed-in customer opens My Bookings and views confirmed booking details',
     fetchMock.mockRestore()
   }
 })
+
+test('signed-in customer cancels a confirmed booking after confirmation dialog', async () => {
+  const email = 'attendee@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-cancel-bearer-token'
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 3,
+  }
+  let bookingStatus = 'confirmed'
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([jazzEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/bookings/me' && method === 'GET') {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 73,
+            event_id: 42,
+            tickets: 2,
+            total_price: '499.00',
+            booked_at: '2026-12-11T10:00:00+00:00',
+            status: bookingStatus,
+          },
+        ]),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/bookings/73/cancel' && method === 'POST') {
+      bookingStatus = 'cancelled'
+      return new Response(JSON.stringify({ id: 73, status: 'cancelled' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  const findCancelCalls = () =>
+    fetchMock.mock.calls.filter(([url, options]) => {
+      const requestUrl =
+        typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
+      return (
+        requestUrl === '/api/bookings/73/cancel' &&
+        (options?.method ?? 'GET').toUpperCase() === 'POST'
+      )
+    })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await screen.findByRole('heading', { name: /^upcoming events$/i })
+
+    fireEvent.click(screen.getByRole('button', { name: /^my bookings$/i }))
+
+    const bookingsHeading = await screen.findByRole('heading', { name: /my bookings/i })
+    const bookingsRegion = bookingsHeading.closest<HTMLElement>('section, main')
+    expect(bookingsRegion).not.toBeNull()
+    if (!bookingsRegion) {
+      throw new Error('Expected My Bookings heading to be inside a section or main container')
+    }
+
+    await within(bookingsRegion).findByText(/(?:^|\b|#)73\b/)
+
+    fireEvent.click(within(bookingsRegion).getByRole('button', { name: /^cancel booking$/i }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: /^keep booking$/i })).toBeTruthy()
+    const confirmButton = within(dialog).getByRole('button', { name: /^confirm cancellation$/i })
+    expect(confirmButton).toBeTruthy()
+    expect(findCancelCalls()).toHaveLength(0)
+
+    fireEvent.click(confirmButton)
+
+    await waitFor(() => {
+      expect(findCancelCalls()).toHaveLength(1)
+    })
+
+    const [, cancelOptions] = findCancelCalls()[0]
+    expect(new Headers(cancelOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+
+    await waitFor(() => {
+      expect(within(bookingsRegion).getAllByText(/\bcancelled\b/i).length).toBeGreaterThan(0)
+    })
+    expect(within(bookingsRegion).getByText(/(?:^|\b|#)73\b/)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^cancel booking$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^confirm cancellation$/i })).toBeNull()
+    expect(findCancelCalls()).toHaveLength(1)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
