@@ -84,6 +84,14 @@ class BookingListItem(BaseModel):
     status: str
 
 
+class AdminBookingListItem(BookingListItem):
+    customer_email: str
+    event_code: str
+    event_name: str
+    venue: str
+    starts_at: str
+
+
 def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
     table = connection.execute(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", (table_name,)
@@ -631,6 +639,43 @@ def list_my_bookings(
         BookingListItem(
             id=booking["id"],
             event_id=booking["event_id"],
+            tickets=booking["tickets"],
+            total_price=Decimal(booking["total_price_minor_units"]).scaleb(-2),
+            booked_at=booking["booked_at"],
+            status=booking["status"],
+        )
+        for booking in bookings
+    ]
+
+
+@app.get("/api/admin/bookings")
+def list_admin_bookings(_email: Annotated[str, Depends(require_admin)]) -> list[AdminBookingListItem]:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        if not _table_exists(connection, "bookings") or not _table_exists(connection, "events"):
+            return []
+
+        connection.row_factory = sqlite3.Row
+        bookings = connection.execute(
+            """SELECT bookings.id, bookings.user_email AS customer_email, bookings.event_id,
+                      events.event_code, events.name AS event_name, events.venue, events.starts_at,
+                      bookings.tickets, bookings.total_price_minor_units, bookings.booked_at,
+                      bookings.status
+               FROM bookings
+               JOIN events ON events.id = bookings.event_id
+               WHERE bookings.status IN ('confirmed', 'cancelled')
+               ORDER BY bookings.booked_at DESC, bookings.id DESC"""
+        ).fetchall()
+
+    return [
+        AdminBookingListItem(
+            id=booking["id"],
+            customer_email=booking["customer_email"],
+            event_id=booking["event_id"],
+            event_code=booking["event_code"],
+            event_name=booking["event_name"],
+            venue=booking["venue"],
+            starts_at=booking["starts_at"],
             tickets=booking["tickets"],
             total_price=Decimal(booking["total_price_minor_units"]).scaleb(-2),
             booked_at=booking["booked_at"],
