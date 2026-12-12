@@ -1756,3 +1756,159 @@ test('neither dashboard renders while GET /api/auth/me is still pending', async 
     fetchMock.mockRestore()
   }
 })
+
+test('admin opens All Bookings and views read-only customer booking records with bearer token', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-all-bookings-token'
+  const nextYear = new Date().getUTCFullYear() + 1
+
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: `${nextYear}-06-18T14:00:00+00:00`,
+    ticket_price: '249.50',
+    seats_available: 10,
+  }
+
+  const adminBookings = [
+    {
+      id: 901,
+      customer_email: 'priya@example.com',
+      event_id: 42,
+      event_code: 'EVT-HYD-42',
+      event_name: 'Hyderabad Jazz Night',
+      venue: 'City Hall',
+      starts_at: `${nextYear}-06-18T14:00:00+00:00`,
+      tickets: 3,
+      total_price: '748.50',
+      booked_at: '2026-12-11T10:00:00+00:00',
+      status: 'cancelled',
+    },
+    {
+      id: 804,
+      customer_email: 'rahul@example.com',
+      event_id: 88,
+      event_code: 'EVT-TECH-88',
+      event_name: 'Tech Meetup',
+      venue: 'Innovation Hub',
+      starts_at: `${nextYear}-08-22T15:00:00+00:00`,
+      tickets: 2,
+      total_price: '198.00',
+      booked_at: '2026-12-09T09:30:00+00:00',
+      status: 'confirmed',
+    },
+  ]
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'admin' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([jazzEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/admin/bookings' && method === 'GET') {
+      return new Response(JSON.stringify(adminBookings), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await screen.findByRole('heading', { name: /^event management$/i })
+
+    fireEvent.click(screen.getByRole('button', { name: /^all bookings$/i }))
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/admin/bookings', 'GET')).toHaveLength(1)
+    })
+
+    const [, adminBookingsOptions] = findRequestCalls(fetchMock, '/api/admin/bookings', 'GET')[0]
+    expect(new Headers(adminBookingsOptions?.headers).get('authorization')).toBe(
+      `Bearer ${accessToken}`,
+    )
+
+    const bookingsHeading = await screen.findByRole('heading', { name: /all bookings/i })
+    const bookingsRegion = bookingsHeading.closest<HTMLElement>('section, main')
+    expect(bookingsRegion).not.toBeNull()
+    if (!bookingsRegion) {
+      throw new Error('Expected All Bookings heading to be inside a section or main container')
+    }
+    const bookingsScope = within(bookingsRegion)
+
+    const firstBookingId = await bookingsScope.findByText(/(?:^|\b|#)901\b/)
+    const firstRecordContainer =
+      firstBookingId.closest<HTMLElement>('li, article, tr') ?? bookingsRegion
+    expect(within(firstRecordContainer).getByText('priya@example.com')).toBeTruthy()
+    expect(within(firstRecordContainer).getByText('Hyderabad Jazz Night')).toBeTruthy()
+    expect(within(firstRecordContainer).getByText(/EVT-HYD-42/)).toBeTruthy()
+    expect(within(firstRecordContainer).getByText(/City Hall/)).toBeTruthy()
+    expectStartDateDisplayed(firstRecordContainer, adminBookings[0].starts_at)
+    expect(
+      within(firstRecordContainer).getByText(/^(?:tickets:\s*)?3(?:\s+tickets?)?$/i),
+    ).toBeTruthy()
+    expect(within(firstRecordContainer).getByText(/748\.50/)).toBeTruthy()
+    expectStartDateDisplayed(firstRecordContainer, adminBookings[0].booked_at)
+    expect(within(firstRecordContainer).getAllByText(/\bcancelled\b/i).length).toBeGreaterThan(0)
+
+    const secondBookingId = await bookingsScope.findByText(/(?:^|\b|#)804\b/)
+    const secondRecordContainer =
+      secondBookingId.closest<HTMLElement>('li, article, tr') ?? bookingsRegion
+    expect(within(secondRecordContainer).getByText('rahul@example.com')).toBeTruthy()
+    expect(within(secondRecordContainer).getByText('Tech Meetup')).toBeTruthy()
+    expect(within(secondRecordContainer).getByText(/EVT-TECH-88/)).toBeTruthy()
+    expect(within(secondRecordContainer).getByText(/Innovation Hub/)).toBeTruthy()
+    expectStartDateDisplayed(secondRecordContainer, adminBookings[1].starts_at)
+    expect(
+      within(secondRecordContainer).getByText(/^(?:tickets:\s*)?2(?:\s+tickets?)?$/i),
+    ).toBeTruthy()
+    expect(within(secondRecordContainer).getByText(/198\.00/)).toBeTruthy()
+    expectStartDateDisplayed(secondRecordContainer, adminBookings[1].booked_at)
+    expect(within(secondRecordContainer).getAllByText(/\bconfirmed\b/i).length).toBeGreaterThan(0)
+
+    expect(screen.queryByRole('button', { name: /^cancel booking$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^confirm cancellation$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^keep booking$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^my bookings$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^book$/i })).toBeNull()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
