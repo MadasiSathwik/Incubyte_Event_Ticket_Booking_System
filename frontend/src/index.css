@@ -106,6 +106,10 @@
   animation: dashboard-card-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.admin-form-reveal {
+  animation: dashboard-card-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .event-card-reveal {
   animation: dashboard-card-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -137,6 +141,7 @@
 
   .poster-title-reveal,
   .dashboard-reveal,
+  .admin-form-reveal,
   .event-card-reveal,
   .ticket-stub-reveal,
   .booking-ticket-reveal,

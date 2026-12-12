@@ -447,7 +447,9 @@ export default function App() {
         <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-10 lg:py-12">
           {activeView === 'admin' && isAdmin ? (
             <AdminPortal
+              accessToken={accessToken}
               adminEmail={displayEmail}
+              onUnauthorized={handleUnauthorized}
               onBackToEvents={() => setSignedInView('events')}
             />
           ) : activeView === 'bookings' ? (
