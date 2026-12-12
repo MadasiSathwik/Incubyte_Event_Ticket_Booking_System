@@ -700,3 +700,429 @@ test('7. navigating between customer views never automatically resubmits a booki
   }
 })
 
+function makeMultiTicketEvents(): MockEventRecord[] {
+  return [
+    {
+      id: 42,
+      event_code: 'EVT-HYD-1499',
+      name: 'Hyderabad Midnight Music Festival',
+      venue: 'Gachibowli Stadium, Hyderabad',
+      category: 'music',
+      starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      ticket_price: '1499.00',
+      seats_available: 25,
+    },
+    {
+      id: 88,
+      event_code: 'EVT-TECH-88',
+      name: 'Tech Meetup',
+      venue: 'Innovation Hub',
+      category: 'tech',
+      starts_at: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+      ticket_price: '150.00',
+      seats_available: 25,
+    },
+  ]
+}
+
+test('8. network failure restores pending quantity 19, price breakdown, total INR 28,481.00, and reuses Idempotency-Key across My Bookings navigation', async () => {
+  const fetchMock = mockNavigationIdempotencyFetch({
+    initialEvents: makeMultiTicketEvents(),
+    onBook: ({ callIndex }) => {
+      if (callIndex === 1) {
+        throw new TypeError('Failed to fetch')
+      }
+      return new Response(JSON.stringify({ id: 901 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  try {
+    render(<App />)
+    await signInCustomer()
+
+    const initialDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    fireEvent.change(within(initialDrawer).getByLabelText(/^tickets$/i), {
+      target: { value: '19' },
+    })
+    fireEvent.click(within(initialDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(1)
+    })
+    await within(initialDrawer).findByRole('alert')
+
+    fireEvent.click(within(initialDrawer).getByRole('button', { name: /^cancel$/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await navigateToMyBookings()
+    expect(await screen.findByText(/you have no bookings yet\./i)).toBeTruthy()
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    await returnToExploreEvents('Hyderabad Midnight Music Festival')
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    const reopenedDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    const restoredInput = within(reopenedDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement
+    expect(restoredInput.value).toBe('19')
+    expect(within(reopenedDrawer).getByText(/19\s*×\s*₹?1,499\.00/)).toBeTruthy()
+
+    const stickyFooter = reopenedDrawer.querySelector<HTMLElement>(
+      '[data-testid="booking-drawer-footer"]',
+    )
+    expect(stickyFooter).not.toBeNull()
+    if (!stickyFooter) {
+      throw new Error('Expected booking drawer sticky footer')
+    }
+    expect(within(stickyFooter).getByText(/₹?28,481\.00/)).toBeTruthy()
+
+    fireEvent.click(within(stickyFooter).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(2)
+    })
+
+    const [firstCall, retryCall] = findBookCalls(fetchMock, 42)
+    expect(JSON.parse(String(retryCall[1]?.body))).toEqual({
+      tickets: 19,
+      expected_ticket_price: '1499.00',
+    })
+
+    const originalKey = expectValidIdempotencyKey(firstCall)
+    const retryKey = expectValidIdempotencyKey(retryCall)
+    expect(retryKey).toBe(originalKey)
+
+    const confirmation = await screen.findByRole('status')
+    expect(confirmation.textContent).toMatch(/\b901\b/)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('9. HTTP 503 restores pending quantity 19, price breakdown, total INR 28,481.00, and reuses Idempotency-Key across My Bookings navigation', async () => {
+  const fetchMock = mockNavigationIdempotencyFetch({
+    initialEvents: makeMultiTicketEvents(),
+    onBook: ({ callIndex }) => {
+      if (callIndex === 1) {
+        return new Response(JSON.stringify({ detail: 'Booking service temporarily unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ id: 902 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  try {
+    render(<App />)
+    await signInCustomer()
+
+    const initialDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    fireEvent.change(within(initialDrawer).getByLabelText(/^tickets$/i), {
+      target: { value: '19' },
+    })
+    fireEvent.click(within(initialDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(1)
+    })
+    await within(initialDrawer).findByRole('alert')
+
+    fireEvent.click(within(initialDrawer).getByRole('button', { name: /^cancel$/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await navigateToMyBookings()
+    expect(await screen.findByText(/you have no bookings yet\./i)).toBeTruthy()
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    await returnToExploreEvents('Hyderabad Midnight Music Festival')
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    const reopenedDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    const restoredInput = within(reopenedDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement
+    expect(restoredInput.value).toBe('19')
+    expect(within(reopenedDrawer).getByText(/19\s*×\s*₹?1,499\.00/)).toBeTruthy()
+
+    const stickyFooter = reopenedDrawer.querySelector<HTMLElement>(
+      '[data-testid="booking-drawer-footer"]',
+    )
+    expect(stickyFooter).not.toBeNull()
+    if (!stickyFooter) {
+      throw new Error('Expected booking drawer sticky footer')
+    }
+    expect(within(stickyFooter).getByText(/₹?28,481\.00/)).toBeTruthy()
+
+    fireEvent.click(within(stickyFooter).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(2)
+    })
+
+    const [firstCall, retryCall] = findBookCalls(fetchMock, 42)
+    expect(JSON.parse(String(retryCall[1]?.body))).toEqual({
+      tickets: 19,
+      expected_ticket_price: '1499.00',
+    })
+
+    const originalKey = expectValidIdempotencyKey(firstCall)
+    const retryKey = expectValidIdempotencyKey(retryCall)
+    expect(retryKey).toBe(originalKey)
+
+    const confirmation = await screen.findByRole('status')
+    expect(confirmation.textContent).toMatch(/\b902\b/)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('10. completed booking clears pending quantity and starts the next purchase at 1 with a fresh key', async () => {
+  const fetchMock = mockNavigationIdempotencyFetch({
+    initialEvents: makeMultiTicketEvents(),
+    onBook: ({ callIndex, addBooking }) => {
+      if (callIndex === 1) {
+        return new Response(JSON.stringify({ detail: 'Temporary gateway outage' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      const bookingId = callIndex === 2 ? 903 : 904
+      addBooking({
+        id: bookingId,
+        event_id: 42,
+        tickets: callIndex === 2 ? 19 : 1,
+        total_price: callIndex === 2 ? '28481.00' : '1499.00',
+        booked_at: '2026-12-12T10:00:00+00:00',
+        status: 'confirmed',
+      })
+      return new Response(JSON.stringify({ id: bookingId }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  try {
+    render(<App />)
+    await signInCustomer()
+
+    const firstDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    fireEvent.change(within(firstDrawer).getByLabelText(/^tickets$/i), {
+      target: { value: '19' },
+    })
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(1)
+    })
+    await within(firstDrawer).findByRole('alert')
+
+    fireEvent.click(within(firstDrawer).getByRole('button', { name: /^cancel$/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await navigateToMyBookings()
+    await returnToExploreEvents('Hyderabad Midnight Music Festival')
+
+    const retryDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    expect((within(retryDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement).value).toBe('19')
+    fireEvent.click(within(retryDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(2)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect((await screen.findByRole('status')).textContent).toMatch(/\b903\b/)
+
+    await navigateToMyBookings()
+    expect(await screen.findByText(/#903/)).toBeTruthy()
+    await returnToExploreEvents('Hyderabad Midnight Music Festival')
+
+    const nextPurchaseDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    expect(findBookCalls(fetchMock)).toHaveLength(2)
+    expect(
+      (within(nextPurchaseDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement).value,
+    ).toBe('1')
+    expect(within(nextPurchaseDrawer).getByText(/1\s*×\s*₹?1,499\.00/)).toBeTruthy()
+
+    fireEvent.click(within(nextPurchaseDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(3)
+    })
+
+    const [, completedRetryCall, nextPurchaseCall] = findBookCalls(fetchMock, 42)
+    const completedKey = expectValidIdempotencyKey(completedRetryCall)
+    const freshKey = expectValidIdempotencyKey(nextPurchaseCall)
+    expect(freshKey).not.toBe(completedKey)
+    expect(JSON.parse(String(nextPurchaseCall[1]?.body))).toEqual({
+      tickets: 1,
+      expected_ticket_price: '1499.00',
+    })
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('11. signing out and switching accounts clears pending ticket quantity 19 and purchase identity', async () => {
+  const aliceEmail = 'alice@example.com'
+  const bobEmail = 'bob@example.com'
+  const aliceToken = 'fictional-qty-alice-token'
+  const bobToken = 'fictional-qty-bob-token'
+
+  const fetchMock = mockNavigationIdempotencyFetch({
+    initialEvents: makeMultiTicketEvents(),
+    accounts: {
+      [aliceEmail]: aliceToken,
+      [bobEmail]: bobToken,
+    },
+    onBook: ({ callIndex }) => {
+      if (callIndex === 1) {
+        throw new TypeError('Failed to fetch')
+      }
+      return new Response(JSON.stringify({ id: 905 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  try {
+    render(<App />)
+    await signInCustomer(aliceEmail, 'alice-secret-passphrase')
+
+    const aliceDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    fireEvent.change(within(aliceDrawer).getByLabelText(/^tickets$/i), {
+      target: { value: '19' },
+    })
+    fireEvent.click(within(aliceDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(1)
+    })
+    await within(aliceDrawer).findByRole('alert')
+
+    fireEvent.click(within(aliceDrawer).getByRole('button', { name: /^cancel$/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await navigateToMyBookings()
+    await returnToExploreEvents('Hyderabad Midnight Music Festival')
+
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^sign out$/i }))
+    await screen.findByRole('heading', { name: /sign in to your account/i })
+
+    await signInCustomer(bobEmail, 'bob-secret-passphrase')
+
+    const bobDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    expect((within(bobDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement).value).toBe('1')
+    expect(within(bobDrawer).queryByText(/28,481\.00/)).toBeNull()
+
+    fireEvent.click(within(bobDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(2)
+    })
+
+    const [aliceCall, bobCall] = findBookCalls(fetchMock, 42)
+    expect(JSON.parse(String(bobCall[1]?.body))).toEqual({
+      tickets: 1,
+      expected_ticket_price: '1499.00',
+    })
+    const aliceKey = expectValidIdempotencyKey(aliceCall)
+    const bobKey = expectValidIdempotencyKey(bobCall)
+    expect(bobKey).not.toBe(aliceKey)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('12. a different event does not inherit pending ticket quantity 19 across navigation', async () => {
+  const fetchMock = mockNavigationIdempotencyFetch({
+    initialEvents: makeMultiTicketEvents(),
+    onBook: ({ callIndex }) => {
+      if (callIndex === 1) {
+        return new Response(JSON.stringify({ detail: 'Booking service busy' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ id: 906 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  try {
+    render(<App />)
+    await signInCustomer()
+
+    const musicDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    fireEvent.change(within(musicDrawer).getByLabelText(/^tickets$/i), {
+      target: { value: '19' },
+    })
+    fireEvent.click(within(musicDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(1)
+    })
+    await within(musicDrawer).findByRole('alert')
+
+    fireEvent.click(within(musicDrawer).getByRole('button', { name: /^cancel$/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await navigateToMyBookings()
+    await returnToExploreEvents('Tech Meetup')
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+
+    const techDrawer = await openBookingDrawerForEvent('Tech Meetup')
+    expect((within(techDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement).value).toBe('1')
+    expect(within(techDrawer).getByText(/1\s*×\s*₹?150\.00/)).toBeTruthy()
+    fireEvent.click(within(techDrawer).getByRole('button', { name: /^cancel$/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    const reopenedMusicDrawer = await openBookingDrawerForEvent('Hyderabad Midnight Music Festival')
+    expect(findBookCalls(fetchMock)).toHaveLength(1)
+    expect(
+      (within(reopenedMusicDrawer).getByLabelText(/^tickets$/i) as HTMLInputElement).value,
+    ).toBe('19')
+    expect(within(reopenedMusicDrawer).getByText(/₹?28,481\.00/)).toBeTruthy()
+
+    fireEvent.click(within(reopenedMusicDrawer).getByRole('button', { name: /^book$/i }))
+
+    await waitFor(() => {
+      expect(findBookCalls(fetchMock, 42)).toHaveLength(2)
+    })
+
+    const [firstMusicCall, retryMusicCall] = findBookCalls(fetchMock, 42)
+    expect(retryMusicCall[1]?.body).toBe(firstMusicCall[1]?.body)
+    const firstKey = expectValidIdempotencyKey(firstMusicCall)
+    const retryKey = expectValidIdempotencyKey(retryMusicCall)
+    expect(retryKey).toBe(firstKey)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
