@@ -1113,3 +1113,198 @@ test('admin views existing upcoming events and details inside the Admin Portal',
     fetchMock.mockRestore()
   }
 })
+
+test('admin edits an existing upcoming event from the Admin Portal and sees updated details', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-edit-event-token'
+  const nextYear = new Date().getUTCFullYear() + 1
+
+  let currentEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: `${nextYear}-06-15T14:00:00Z`,
+    ticket_price: '249.50',
+    seats_available: 17,
+  }
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'admin' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([currentEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events/42' && method === 'PUT') {
+      const rawBody = typeof init?.body === 'string' ? init.body : '{}'
+      const parsed = JSON.parse(rawBody) as {
+        event_code: string
+        name: string
+        venue: string
+        category: string
+        starts_at: string
+        ticket_price: string | number
+        seats_available: number
+      }
+      currentEvent = {
+        ...currentEvent,
+        event_code: parsed.event_code,
+        name: parsed.name,
+        venue: parsed.venue,
+        category: parsed.category,
+        starts_at: parsed.starts_at,
+        ticket_price:
+          typeof parsed.ticket_price === 'number'
+            ? parsed.ticket_price.toFixed(2)
+            : String(parsed.ticket_price),
+        seats_available: parsed.seats_available,
+      }
+      return new Response(
+        JSON.stringify({ id: currentEvent.id, event_code: currentEvent.event_code }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
+    fireEvent.click(adminPortalButton)
+
+    const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+
+    const adminSection = managementHeading.closest<HTMLElement>('section, main')
+    expect(adminSection).not.toBeNull()
+    if (!adminSection) {
+      throw new Error('Expected Event management heading to be inside a section or main container')
+    }
+    const adminScope = within(adminSection)
+
+    const jazzName = await adminScope.findByText('Hyderabad Jazz Night')
+    const jazzContainer = jazzName.closest<HTMLElement>('li, article, tr') ?? adminSection
+
+    fireEvent.click(within(jazzContainer).getByRole('button', { name: /^edit$/i }))
+
+    const saveButton = await adminScope.findByRole('button', { name: /^save changes$/i })
+    const editForm = saveButton.closest('form')
+    expect(editForm).not.toBeNull()
+    if (!editForm) {
+      throw new Error('Expected Edit event controls to be inside a form')
+    }
+    const formScope = within(editForm)
+
+    const eventCodeInput = formScope.getByLabelText(/^event code$/i) as HTMLInputElement
+    const eventNameInput = formScope.getByLabelText(/^event name$/i) as HTMLInputElement
+    const venueInput = formScope.getByLabelText(/^venue$/i) as HTMLInputElement
+    const categoryInput = formScope.getByLabelText(/^category$/i) as HTMLInputElement
+    const startsAtInput = formScope.getByLabelText(/^start date and time$/i) as HTMLInputElement
+    const ticketPriceInput = formScope.getByLabelText(/^ticket price$/i) as HTMLInputElement
+    const seatsAvailableInput = formScope.getByLabelText(/^available seats$/i) as HTMLInputElement
+
+    expect(eventCodeInput.value).toBe('EVT-HYD-42')
+    expect(eventNameInput.value).toBe('Hyderabad Jazz Night')
+    expect(venueInput.value).toBe('City Hall')
+    expect(categoryInput.value).toBe('music')
+    expect(startsAtInput.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/)
+    expect(new Date(startsAtInput.value).getTime()).toBe(new Date(currentEvent.starts_at).getTime())
+    expect(Number(ticketPriceInput.value)).toBe(249.5)
+    expect(seatsAvailableInput.value).toBe('17')
+
+    fireEvent.change(venueInput, { target: { value: 'Shilpakala Vedika' } })
+    fireEvent.change(ticketPriceInput, { target: { value: '199.75' } })
+    fireEvent.click(saveButton)
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/events/42', 'PUT')).toHaveLength(1)
+    })
+
+    const [, updateOptions] = findRequestCalls(fetchMock, '/api/events/42', 'PUT')[0]
+    expect(new Headers(updateOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+    expect(new Headers(updateOptions?.headers).get('content-type')).toMatch(/application\/json/i)
+
+    const rawBody = updateOptions?.body
+    expect(typeof rawBody).toBe('string')
+    const parsedBody: {
+      event_code?: unknown
+      name?: unknown
+      venue?: unknown
+      category?: unknown
+      starts_at?: unknown
+      ticket_price?: unknown
+      seats_available?: unknown
+    } = JSON.parse(typeof rawBody === 'string' ? rawBody : '{}')
+
+    expect(parsedBody.event_code).toBe('EVT-HYD-42')
+    expect(parsedBody.name).toBe('Hyderabad Jazz Night')
+    expect(parsedBody.venue).toBe('Shilpakala Vedika')
+    expect(parsedBody.category).toBe('music')
+    expect(typeof parsedBody.starts_at).toBe('string')
+    expect(String(parsedBody.starts_at)).toMatch(/(?:Z|[+-]\d{2}:\d{2})$/)
+    expect(new Date(String(parsedBody.starts_at)).getTime()).toBe(
+      new Date(`${nextYear}-06-15T14:00:00Z`).getTime(),
+    )
+    expect(Number(parsedBody.ticket_price)).toBe(199.75)
+    expect(typeof parsedBody.seats_available).toBe('number')
+    expect(Number.isInteger(parsedBody.seats_available)).toBe(true)
+    expect(parsedBody.seats_available).toBe(17)
+
+    await adminScope.findByText(/Shilpakala Vedika/)
+    await waitFor(() => {
+      expect(adminScope.queryByText(/City Hall/)).toBeNull()
+    })
+
+    const updatedName = adminScope.getByText('Hyderabad Jazz Night')
+    const updatedContainer = updatedName.closest<HTMLElement>('li, article, tr') ?? adminSection
+    expect(within(updatedContainer).getByText(/EVT-HYD-42/)).toBeTruthy()
+    expect(within(updatedContainer).getByText(/Shilpakala Vedika/)).toBeTruthy()
+    expect(within(updatedContainer).getByText(/199\.75/)).toBeTruthy()
+    expect(
+      within(updatedContainer).getByText(/^(?:available seats:\s*)?17(?:\s+seats?(?:\s+available|\s+left)?)?$/i),
+    ).toBeTruthy()
+
+    const confirmation = await adminScope.findByRole('status')
+    expect(confirmation.textContent).toMatch(/updated|saved|event/i)
+    expect(confirmation.textContent).toMatch(/EVT-HYD-42|Hyderabad Jazz Night/i)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
