@@ -106,6 +106,23 @@ def _user_columns(connection: sqlite3.Connection) -> set[str]:
     return {column[1] for column in connection.execute("PRAGMA table_info(users)")}
 
 
+def _get_user_role(email: str) -> str | None:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        columns = _user_columns(connection)
+        if not columns:
+            return None
+
+        query = (
+            "SELECT role FROM users WHERE email = ? LIMIT 1"
+            if "role" in columns
+            else "SELECT 'user' FROM users WHERE email = ? LIMIT 1"
+        )
+        user = connection.execute(query, (email,)).fetchone()
+
+    return user[0] if user is not None else None
+
+
 def _password_matches(password: str, password_hash: str | None) -> bool:
     if password_hash is None:
         return False
@@ -120,14 +137,18 @@ def _token_hash(token: str) -> str:
     return sha256(token.encode("ascii")).hexdigest()
 
 
-def require_session_email(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-) -> str:
-    unauthorized = HTTPException(
+def _authentication_required() -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication required",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def require_session_email(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> str:
+    unauthorized = _authentication_required()
     if credentials is None:
         raise unauthorized
 
@@ -159,15 +180,7 @@ def require_session_email(
 
 
 def require_admin(email: Annotated[str, Depends(require_session_email)]) -> str:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
-        user = None
-        if "role" in _user_columns(connection):
-            user = connection.execute(
-                "SELECT role FROM users WHERE email = ? LIMIT 1", (email,)
-            ).fetchone()
-
-    if user is None or user[0] != "admin":
+    if _get_user_role(email) != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
 
     return email
@@ -241,6 +254,15 @@ def login(credentials: LoginRequest) -> dict[str, str]:
         )
 
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.get("/api/auth/me")
+def get_current_user(email: Annotated[str, Depends(require_session_email)]) -> dict[str, str]:
+    role = _get_user_role(email)
+    if role is None:
+        raise _authentication_required()
+
+    return {"email": email, "role": role}
 
 
 def _parse_calendar_date(value: str) -> date:
