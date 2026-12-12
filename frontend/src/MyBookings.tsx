@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import { formatDecimalPrice, formatLocalDateTime } from './formatting'
 
 export interface BookingRecord {
@@ -21,6 +21,12 @@ type BookingsLoadState =
   | { status: 'loaded'; bookings: BookingRecord[] }
   | { status: 'error'; message: string }
 
+interface CancelApiResponse {
+  id?: unknown
+  status?: unknown
+  detail?: unknown
+}
+
 function isBookingRecord(value: unknown): value is BookingRecord {
   if (typeof value !== 'object' || value === null) {
     return false
@@ -36,10 +42,23 @@ function isBookingRecord(value: unknown): value is BookingRecord {
   )
 }
 
-function BookingTicketCard({ booking }: { booking: BookingRecord }) {
+interface BookingTicketCardProps {
+  booking: BookingRecord
+  isIneligible: boolean
+  ineligibleReason: string | null
+  onRequestCancel: (booking: BookingRecord, triggerElement: HTMLButtonElement) => void
+}
+
+function BookingTicketCard({
+  booking,
+  isIneligible,
+  ineligibleReason,
+  onRequestCancel,
+}: BookingTicketCardProps) {
   const normalizedStatus = booking.status.trim().toLowerCase()
   const isCancelled = normalizedStatus === 'cancelled'
   const isConfirmed = normalizedStatus === 'confirmed'
+  const canCancel = isConfirmed && !isIneligible
 
   const cardSurfaceClass = isCancelled
     ? 'border-stone-700/70 bg-[#100e0c] opacity-85'
@@ -150,7 +169,155 @@ function BookingTicketCard({ booking }: { booking: BookingRecord }) {
           </dd>
         </div>
       </dl>
+
+      {(canCancel || ineligibleReason !== null) && (
+        <div className="relative z-10 border-t border-amber-500/15 px-5 py-4 sm:px-6">
+          {canCancel ? (
+            <button
+              type="button"
+              onClick={(event) => onRequestCancel(booking, event.currentTarget)}
+              className="inline-flex w-full items-center justify-center rounded-lg border border-rose-500/45 bg-rose-950/30 px-4 py-2 text-xs font-semibold tracking-wide text-rose-200 uppercase transition-colors duration-150 hover:border-rose-400 hover:bg-rose-900/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] sm:w-auto"
+            >
+              Cancel booking
+            </button>
+          ) : (
+            <p className="text-xs font-medium text-stone-400">{ineligibleReason}</p>
+          )}
+        </div>
+      )}
     </li>
+  )
+}
+
+interface CancelBookingDialogProps {
+  booking: BookingRecord
+  isCancelling: boolean
+  errorMessage: string | null
+  onKeepBooking: () => void
+  onConfirmCancellation: () => void
+}
+
+function CancelBookingDialog({
+  booking,
+  isCancelling,
+  errorMessage,
+  onKeepBooking,
+  onConfirmCancellation,
+}: CancelBookingDialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const keepButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    keepButtonRef.current?.focus()
+  }, [booking.id])
+
+  useEffect(() => {
+    function handleWindowKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !isCancelling) {
+        event.preventDefault()
+        onKeepBooking()
+      }
+    }
+
+    window.addEventListener('keydown', handleWindowKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleWindowKeyDown)
+    }
+  }, [isCancelling, onKeepBooking])
+
+  function handleDialogKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Tab' || dialogRef.current === null) {
+      return
+    }
+
+    const focusable = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    )
+
+    if (focusable.length === 0) {
+      return
+    }
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+
+    if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  return (
+    <div
+      className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !isCancelling) {
+          onKeepBooking()
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cancel-booking-dialog-title"
+        aria-describedby="cancel-booking-dialog-description"
+        onKeyDown={handleDialogKeyDown}
+        className="cancel-dialog-reveal w-full max-w-md rounded-2xl border border-amber-500/35 bg-[#141210] p-6 shadow-[0_32px_90px_-24px_rgba(0,0,0,0.95)]"
+      >
+        <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
+          Confirm Cancellation
+        </p>
+        <h3
+          id="cancel-booking-dialog-title"
+          className="mt-1.5 text-xl font-extrabold tracking-tight text-[#faf7f2]"
+        >
+          Cancel booking #{booking.id}?
+        </h3>
+        <p
+          id="cancel-booking-dialog-description"
+          className="mt-2 text-sm leading-relaxed text-stone-300"
+        >
+          This cancels booking #{booking.id} for {booking.tickets}{' '}
+          {booking.tickets === 1 ? 'ticket' : 'tickets'} and releases those seats for other guests.
+        </p>
+
+        {errorMessage !== null && (
+          <div
+            role="alert"
+            className="mt-4 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+          >
+            {errorMessage}
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button
+            ref={keepButtonRef}
+            type="button"
+            disabled={isCancelling}
+            onClick={onKeepBooking}
+            className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-sm font-semibold text-stone-200 transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Keep booking
+          </button>
+          <button
+            type="button"
+            disabled={isCancelling}
+            onClick={onConfirmCancellation}
+            className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:bg-amber-400/55"
+          >
+            {isCancelling ? 'Cancelling…' : 'Confirm cancellation'}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -160,8 +327,27 @@ export default function MyBookings({
   onBackToEvents,
 }: MyBookingsProps) {
   const [state, setState] = useState<BookingsLoadState>({ status: 'loading' })
-  const [reloadAttempt, setReloadAttempt] = useState(0)
+  const [reloadRequest, setReloadRequest] = useState({ attempt: 0, silent: false })
+  const [dialogBooking, setDialogBooking] = useState<BookingRecord | null>(null)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [dialogError, setDialogError] = useState<string | null>(null)
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null)
+  const [actionAlert, setActionAlert] = useState<string | null>(null)
+  const [ineligibleReasons, setIneligibleReasons] = useState<Record<number, string>>({})
+
   const latestRequestIdRef = useRef(0)
+  const cancelInFlightRef = useRef(false)
+  const isMountedRef = useRef(true)
+  const cancelTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const feedbackRef = useRef<HTMLDivElement | null>(null)
+  const actionAlertRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -173,7 +359,9 @@ export default function MyBookings({
       active && !controller.signal.aborted && latestRequestIdRef.current === requestId
 
     async function fetchMyBookings() {
-      setState({ status: 'loading' })
+      if (!reloadRequest.silent) {
+        setState({ status: 'loading' })
+      }
 
       try {
         const response = await fetch('/api/bookings/me', {
@@ -238,10 +426,144 @@ export default function MyBookings({
       active = false
       controller.abort()
     }
-  }, [accessToken, onUnauthorized, reloadAttempt])
+  }, [accessToken, onUnauthorized, reloadRequest])
 
   function handleRetry() {
-    setReloadAttempt((attempt) => attempt + 1)
+    setReloadRequest((prev) => ({ attempt: prev.attempt + 1, silent: false }))
+  }
+
+  function refreshBookingsSilently() {
+    setReloadRequest((prev) => ({ attempt: prev.attempt + 1, silent: true }))
+  }
+
+  function handleRequestCancel(booking: BookingRecord, triggerElement: HTMLButtonElement) {
+    if (cancelInFlightRef.current) {
+      return
+    }
+    cancelTriggerRef.current = triggerElement
+    setDialogError(null)
+    setActionAlert(null)
+    setDialogBooking(booking)
+  }
+
+  function handleKeepBooking() {
+    if (cancelInFlightRef.current) {
+      return
+    }
+    setDialogBooking(null)
+    setDialogError(null)
+    const trigger = cancelTriggerRef.current
+    cancelTriggerRef.current = null
+    queueMicrotask(() => {
+      trigger?.focus()
+    })
+  }
+
+  function updateBookingStatusLocally(bookingId: number, nextStatus: string) {
+    setState((prev) => {
+      if (prev.status !== 'loaded') {
+        return prev
+      }
+      return {
+        status: 'loaded',
+        bookings: prev.bookings.map((item) =>
+          item.id === bookingId ? { ...item, status: nextStatus } : item,
+        ),
+      }
+    })
+  }
+
+  async function handleConfirmCancellation() {
+    if (dialogBooking === null || cancelInFlightRef.current) {
+      return
+    }
+
+    const targetBooking = dialogBooking
+    cancelInFlightRef.current = true
+    setIsCancelling(true)
+    setDialogError(null)
+
+    try {
+      const response = await fetch(`/api/bookings/${targetBooking.id}/cancel`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
+
+      if (!isMountedRef.current) {
+        return
+      }
+
+      if (response.status === 401) {
+        setDialogBooking(null)
+        onUnauthorized()
+        return
+      }
+
+      let payload: CancelApiResponse | null = null
+      try {
+        payload = (await response.json()) as CancelApiResponse
+      } catch {
+        payload = null
+      }
+
+      if (!isMountedRef.current) {
+        return
+      }
+
+      if (response.status === 409 || response.status === 404) {
+        const detail =
+          typeof payload?.detail === 'string' && payload.detail.trim().length > 0
+            ? payload.detail
+            : 'This booking can no longer be cancelled.'
+
+        setDialogBooking(null)
+        cancelTriggerRef.current = null
+        setActionAlert(detail)
+
+        if (/already cancelled/i.test(detail)) {
+          updateBookingStatusLocally(targetBooking.id, 'cancelled')
+        } else {
+          setIneligibleReasons((prev) => ({ ...prev, [targetBooking.id]: detail }))
+        }
+
+        refreshBookingsSilently()
+        queueMicrotask(() => {
+          actionAlertRef.current?.focus()
+        })
+        return
+      }
+
+      if (!response.ok) {
+        setDialogError('Unable to cancel this booking right now. Please try again.')
+        return
+      }
+
+      const nextStatus =
+        typeof payload?.status === 'string' && payload.status.trim().length > 0
+          ? payload.status
+          : 'cancelled'
+
+      setDialogBooking(null)
+      cancelTriggerRef.current = null
+      updateBookingStatusLocally(targetBooking.id, nextStatus)
+      setActionAlert(null)
+      setFeedbackNotice('Booking cancelled. Released seats are now available for upcoming events.')
+      queueMicrotask(() => {
+        feedbackRef.current?.focus()
+      })
+    } catch {
+      if (!isMountedRef.current) {
+        return
+      }
+      setDialogError('Unable to reach the cancellation service. Check your connection and try again.')
+    } finally {
+      cancelInFlightRef.current = false
+      if (isMountedRef.current) {
+        setIsCancelling(false)
+      }
+    }
   }
 
   return (
@@ -270,6 +592,29 @@ export default function MyBookings({
           Back to events
         </button>
       </div>
+
+      {feedbackNotice !== null && (
+        <div
+          ref={feedbackRef}
+          tabIndex={-1}
+          role="status"
+          aria-live="polite"
+          className="ticket-stub-reveal rounded-2xl border border-amber-400/45 bg-[#16130f] px-5 py-4 text-sm font-medium text-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          {feedbackNotice}
+        </div>
+      )}
+
+      {actionAlert !== null && (
+        <div
+          ref={actionAlertRef}
+          tabIndex={-1}
+          role="alert"
+          className="rounded-2xl border border-rose-500/40 bg-rose-950/35 px-5 py-4 text-sm text-rose-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          {actionAlert}
+        </div>
+      )}
 
       {state.status === 'loading' && (
         <div
@@ -313,9 +658,25 @@ export default function MyBookings({
       {state.status === 'loaded' && state.bookings.length > 0 && (
         <ul className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {state.bookings.map((booking) => (
-            <BookingTicketCard key={booking.id} booking={booking} />
+            <BookingTicketCard
+              key={booking.id}
+              booking={booking}
+              isIneligible={booking.id in ineligibleReasons}
+              ineligibleReason={ineligibleReasons[booking.id] ?? null}
+              onRequestCancel={handleRequestCancel}
+            />
           ))}
         </ul>
+      )}
+
+      {dialogBooking !== null && (
+        <CancelBookingDialog
+          booking={dialogBooking}
+          isCancelling={isCancelling}
+          errorMessage={dialogError}
+          onKeepBooking={handleKeepBooking}
+          onConfirmCancellation={handleConfirmCancellation}
+        />
       )}
     </section>
   )
