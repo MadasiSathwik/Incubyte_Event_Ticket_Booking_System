@@ -79,10 +79,10 @@ class LoginRequest(CredentialsRequest):
 
 
 class EventCreateRequest(BaseModel):
-    event_code: str
-    name: str
-    venue: str
-    category: str
+    event_code: str = Field(min_length=1, max_length=50)
+    name: str = Field(min_length=1, max_length=200)
+    venue: str = Field(min_length=1, max_length=200)
+    category: str = Field(min_length=1, max_length=100)
     starts_at: AwareDatetime
     ticket_price: TicketPrice
     seats_available: int = Field(strict=True, ge=0, le=SQLITE_MAX_INTEGER)
@@ -90,6 +90,13 @@ class EventCreateRequest(BaseModel):
     @property
     def ticket_price_minor_units(self) -> int:
         return _price_in_minor_units(self.ticket_price)
+
+    @field_validator("event_code", "name", "venue", "category")
+    @classmethod
+    def validate_non_blank_text(cls, text: str) -> str:
+        if not text.strip():
+            raise ValueError("Event text must contain at least one non-whitespace character")
+        return text
 
     @field_validator("starts_at")
     @classmethod
