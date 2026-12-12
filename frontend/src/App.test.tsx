@@ -1005,3 +1005,111 @@ test('admin creates an upcoming event from the Admin Portal and sees confirmatio
     fetchMock.mockRestore()
   }
 })
+
+function expectStartDateDisplayed(container: HTMLElement, isoDateTime: string) {
+  const parts = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).formatToParts(new Date(isoDateTime))
+
+  const month = parts.find((part) => part.type === 'month')?.value
+  const day = parts.find((part) => part.type === 'day')?.value
+  const year = parts.find((part) => part.type === 'year')?.value
+
+  expect(month).toBeTruthy()
+  expect(day).toBeTruthy()
+  expect(year).toBeTruthy()
+
+  const text = container.textContent ?? ''
+  expect(text).toContain(month!)
+  expect(text).toMatch(new RegExp(`\\b${day!}\\b`))
+  expect(text).toContain(year!)
+}
+
+test('admin views existing upcoming events and details inside the Admin Portal', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-list-events-token'
+  const nextYear = new Date().getUTCFullYear() + 1
+
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: `${nextYear}-06-15T14:00:00Z`,
+    ticket_price: '249.50',
+    seats_available: 17,
+  }
+  const techEvent = {
+    id: 88,
+    event_code: 'EVT-TECH-88',
+    name: 'Tech Meetup',
+    venue: 'Innovation Hub',
+    category: 'conference',
+    starts_at: `${nextYear}-08-22T15:00:00Z`,
+    ticket_price: '99.00',
+    seats_available: 85,
+  }
+
+  const fetchMock = mockRoleSessionFetch({
+    accessToken,
+    email,
+    role: 'admin',
+    events: [jazzEvent, techEvent],
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
+    fireEvent.click(adminPortalButton)
+
+    const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+
+    const adminSection = managementHeading.closest<HTMLElement>('section, main')
+    expect(adminSection).not.toBeNull()
+    if (!adminSection) {
+      throw new Error('Expected Event management heading to be inside a section or main container')
+    }
+    const adminScope = within(adminSection)
+
+    const jazzName = await adminScope.findByText('Hyderabad Jazz Night')
+    const techName = await adminScope.findByText('Tech Meetup')
+
+    const jazzContainer = jazzName.closest<HTMLElement>('li, article, tr') ?? adminSection
+    expect(within(jazzContainer).getByText(/EVT-HYD-42/)).toBeTruthy()
+    expect(within(jazzContainer).getByText(/City Hall/)).toBeTruthy()
+    expect(within(jazzContainer).getByText(/^(?:category:\s*)?music$/i)).toBeTruthy()
+    expect(within(jazzContainer).getByText(/249\.50/)).toBeTruthy()
+    expect(
+      within(jazzContainer).getByText(/^(?:available seats:\s*)?17(?:\s+seats?(?:\s+available|\s+left)?)?$/i),
+    ).toBeTruthy()
+    expectStartDateDisplayed(jazzContainer, jazzEvent.starts_at)
+
+    const techContainer = techName.closest<HTMLElement>('li, article, tr') ?? adminSection
+    expect(within(techContainer).getByText(/EVT-TECH-88/)).toBeTruthy()
+    expect(within(techContainer).getByText(/Innovation Hub/)).toBeTruthy()
+    expect(within(techContainer).getByText(/^(?:category:\s*)?conference$/i)).toBeTruthy()
+    expect(within(techContainer).getByText(/99\.00/)).toBeTruthy()
+    expect(
+      within(techContainer).getByText(/^(?:available seats:\s*)?85(?:\s+seats?(?:\s+available|\s+left)?)?$/i),
+    ).toBeTruthy()
+    expectStartDateDisplayed(techContainer, techEvent.starts_at)
+
+    const eventsCalls = findRequestCalls(fetchMock, '/api/events', 'GET')
+    expect(eventsCalls.length).toBeGreaterThanOrEqual(1)
+    for (const [, eventsOptions] of eventsCalls) {
+      expect(new Headers(eventsOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+    }
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
