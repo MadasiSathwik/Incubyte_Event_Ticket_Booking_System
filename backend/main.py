@@ -186,6 +186,16 @@ def require_admin(email: Annotated[str, Depends(require_session_email)]) -> str:
     return email
 
 
+def require_customer(email: Annotated[str, Depends(require_session_email)]) -> str:
+    role = _get_user_role(email)
+    if role is None:
+        raise _authentication_required()
+    if role != "user":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access required")
+
+    return email
+
+
 class EmailAlreadyRegisteredError(Exception):
     pass
 
@@ -535,7 +545,9 @@ def add_event_seats(
 
 @app.post("/api/events/{event_id}/book", status_code=status.HTTP_201_CREATED)
 def book_event(
-    event_id: int, booking: BookingRequest, customer_email: Annotated[str, Depends(require_session_email)]
+    event_id: int,
+    booking: BookingRequest,
+    customer_email: Annotated[str, Depends(require_customer)],
 ) -> dict[str, int]:
     event_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
     if not 1 <= event_id <= SQLITE_MAX_INTEGER:
@@ -599,7 +611,7 @@ def book_event(
 
 @app.get("/api/bookings/me")
 def list_my_bookings(
-    customer_email: Annotated[str, Depends(require_session_email)],
+    customer_email: Annotated[str, Depends(require_customer)],
 ) -> list[BookingListItem]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
@@ -630,7 +642,7 @@ def list_my_bookings(
 
 @app.post("/api/bookings/{booking_id}/cancel")
 def cancel_booking(
-    booking_id: int, customer_email: Annotated[str, Depends(require_session_email)]
+    booking_id: int, customer_email: Annotated[str, Depends(require_customer)]
 ) -> dict[str, int | str]:
     booking_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
     if not 1 <= booking_id <= SQLITE_MAX_INTEGER:
