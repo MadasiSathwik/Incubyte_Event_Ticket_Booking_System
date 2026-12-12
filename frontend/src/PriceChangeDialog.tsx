@@ -1,4 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { formatIndianDecimalPrice } from './formatting'
 
 interface PriceChangeDialogProps {
   eventName: string
@@ -78,7 +80,7 @@ export default function PriceChangeDialog({
 
   const ticketLabel = `${quantity} ${quantity === 1 ? 'ticket' : 'tickets'}`
 
-  return (
+  return createPortal(
     <div
       className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       onClick={(clickEvent) => {
@@ -133,21 +135,30 @@ export default function PriceChangeDialog({
             <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
               Previous price
             </dt>
-            <dd className="mt-0.5 font-mono text-stone-400 line-through">{previousPrice}</dd>
+            <dd className="mt-0.5 font-mono text-stone-400 line-through">
+              <span aria-hidden="true">₹</span>
+              {formatIndianDecimalPrice(previousPrice)}
+            </dd>
           </div>
 
           <div className="col-span-2 flex items-baseline justify-between border-t border-amber-500/15 pt-3">
             <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
               Updated price
             </dt>
-            <dd className="font-mono font-semibold text-amber-200">{updatedPrice}</dd>
+            <dd className="font-mono font-semibold text-amber-200">
+              <span aria-hidden="true">₹</span>
+              {formatIndianDecimalPrice(updatedPrice)}
+            </dd>
           </div>
 
           <div className="col-span-2 flex items-baseline justify-between border-t border-dashed border-amber-500/20 pt-3">
             <dt className="text-[11px] font-semibold tracking-[0.16em] text-amber-300 uppercase">
               Revised total
             </dt>
-            <dd className="font-mono text-lg font-extrabold text-amber-300">{revisedTotal}</dd>
+            <dd className="font-mono text-lg font-extrabold text-amber-300">
+              <span aria-hidden="true">₹</span>
+              {formatIndianDecimalPrice(revisedTotal)}
+            </dd>
           </div>
         </dl>
 
@@ -180,7 +191,8 @@ export default function PriceChangeDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

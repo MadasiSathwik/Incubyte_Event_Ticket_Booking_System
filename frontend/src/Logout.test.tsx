@@ -135,6 +135,7 @@ test('customer sign-out sends POST /api/auth/logout once with bearer token and r
     await screen.findByRole('heading', { name: /^upcoming events$/i })
     await screen.findByText('Hyderabad Jazz Night')
 
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }))
     fireEvent.click(screen.getByRole('button', { name: /^sign out$/i }))
 
     await waitFor(() => {
@@ -212,6 +213,7 @@ test('401 response from POST /api/auth/logout clears the local session and retur
 
     await screen.findByRole('heading', { name: /^upcoming events$/i })
 
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }))
     fireEvent.click(screen.getByRole('button', { name: /^sign out$/i }))
 
     await waitFor(() => {

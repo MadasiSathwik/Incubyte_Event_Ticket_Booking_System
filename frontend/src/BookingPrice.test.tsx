@@ -120,9 +120,13 @@ async function openPriceChangeConfirmationDialog(options: {
 
   const initialCard = await findJazzEventCard()
   expect(within(initialCard).getByText('249.50')).toBeTruthy()
+  expect(within(initialCard).queryByLabelText(/^tickets$/i)).toBeNull()
 
-  fireEvent.change(within(initialCard).getByLabelText(/^tickets$/i), { target: { value: '2' } })
-  fireEvent.click(within(initialCard).getByRole('button', { name: /^book$/i }))
+  fireEvent.click(within(initialCard).getByRole('button', { name: /^book now$/i }))
+
+  const bookingDrawer = await screen.findByRole('dialog')
+  fireEvent.change(within(bookingDrawer).getByLabelText(/^tickets$/i), { target: { value: '2' } })
+  fireEvent.click(within(bookingDrawer).getByRole('button', { name: /^book$/i }))
 
   const findBookCalls = () =>
     findRequestCalls(options.fetchMock, '/api/events/42/book', 'POST')
@@ -144,7 +148,7 @@ async function openPriceChangeConfirmationDialog(options: {
     expected_ticket_price: '249.50',
   })
 
-  const dialog = await screen.findByRole('dialog')
+  const dialog = await screen.findByRole('dialog', { name: /ticket price changed/i })
   expect(dialog.textContent).toMatch(/249\.50/)
   expect(dialog.textContent).toMatch(/399\.00/)
   expect(dialog.textContent).toMatch(/798\.00/)

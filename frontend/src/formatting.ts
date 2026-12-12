@@ -29,6 +29,27 @@ export function formatDecimalPrice(value: string | number): string {
 }
 
 /**
+ * Formats a two-decimal monetary value using Indian digit grouping (e.g., 1,499.00, 1,25,000.00)
+ * for INR UI display while leaving API decimal values unformatted.
+ */
+export function formatIndianDecimalPrice(value: string | number): string {
+  const decimal = formatDecimalPrice(value)
+  const match = /^(-?)(\d+)(\.\d{2})$/.exec(decimal)
+  if (!match) {
+    return decimal
+  }
+
+  const [, sign, integerDigits, fraction] = match
+  if (integerDigits.length <= 3) {
+    return `${sign}${integerDigits}${fraction}`
+  }
+
+  const trailingThree = integerDigits.slice(-3)
+  const leadingDigits = integerDigits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')
+  return `${sign}${leadingDigits},${trailingThree}${fraction}`
+}
+
+/**
  * Parses a non-negative decimal price string or number into integer minor units (e.g., cents/paise)
  * to avoid binary floating-point rounding drift in monetary calculations.
  */

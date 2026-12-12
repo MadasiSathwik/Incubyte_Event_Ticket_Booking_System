@@ -365,6 +365,8 @@ test('signed-in customer filters upcoming events using all combined search filte
     await screen.findByText('Hyderabad Jazz Night')
     await screen.findByText('Tech Meetup')
 
+    fireEvent.click(screen.getByRole('button', { name: /^filters/i }))
+
     fireEvent.change(screen.getByLabelText(/^venue$/i), { target: { value: 'City Hall' } })
     fireEvent.change(screen.getByLabelText(/^category$/i), { target: { value: 'concert' } })
     fireEvent.change(screen.getByLabelText(/^from date$/i), { target: { value: fromDate } })
@@ -483,8 +485,12 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
 
     await screen.findByRole('heading', { name: 'Hyderabad Jazz Night' })
 
-    fireEvent.change(screen.getByLabelText(/^tickets$/i), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('button', { name: /^book$/i }))
+    expect(screen.queryByLabelText(/^tickets$/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^book now$/i }))
+
+    const bookingDialog = await screen.findByRole('dialog')
+    fireEvent.change(within(bookingDialog).getByLabelText(/^tickets$/i), { target: { value: '2' } })
+    fireEvent.click(within(bookingDialog).getByRole('button', { name: /^book$/i }))
 
     const findBookCalls = () =>
       fetchMock.mock.calls.filter(([url, options]) => {
