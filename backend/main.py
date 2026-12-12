@@ -10,28 +10,62 @@ from typing import Annotated, Literal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from email_validator import EmailNotValidError, validate_email
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 app = FastAPI()
 bearer_scheme = HTTPBearer(auto_error=False)
 SQLITE_MAX_INTEGER = 2**63 - 1
 TicketPrice = Annotated[Decimal, Field(ge=0, le=Decimal(SQLITE_MAX_INTEGER) / 100, decimal_places=2)]
+INVALID_EMAIL_MESSAGE = "Enter a valid email address."
+BLANK_PASSWORD_MESSAGE = "Enter a password with at least one non-whitespace character."
 
 
 def _price_in_minor_units(price: Decimal) -> int:
     return int(price * 100)
 
 
-class RegistrationRequest(BaseModel):
-    email: str
-    password: str
+def validate_account_email(email: str) -> str:
+    try:
+        validate_email(email, check_deliverability=False, globally_deliverable=False)
+    except EmailNotValidError:
+        raise ValueError(INVALID_EMAIL_MESSAGE) from None
+    return email
 
 
-class LoginRequest(BaseModel):
-    email: str
-    password: str
+class CredentialsRequest(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    email: Annotated[str, AfterValidator(validate_account_email)]
+    password: str = Field(repr=False)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, password: str) -> str:
+        if not password.strip():
+            raise ValueError(BLANK_PASSWORD_MESSAGE)
+        return password
+
+
+class RegistrationRequest(CredentialsRequest):
+    pass
+
+
+class LoginRequest(CredentialsRequest):
+    pass
 
 
 class EventCreateRequest(BaseModel):
@@ -283,6 +317,33 @@ def login(credentials: LoginRequest) -> dict[str, str]:
         )
 
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation_error(request: Request, error: RequestValidationError) -> Response:
+    if request.scope.get("endpoint") not in (register, login):
+        return await request_validation_exception_handler(request, error)
+
+    error_locations = {tuple(issue["loc"]) for issue in error.errors()}
+    messages = {
+        ("body", "email"): INVALID_EMAIL_MESSAGE,
+        ("body", "password"): BLANK_PASSWORD_MESSAGE,
+    }
+    details = [
+        {"loc": location, "msg": message, "type": "value_error"}
+        for location, message in messages.items()
+        if location in error_locations
+    ]
+    if not details:
+        details = [
+            {
+                "loc": ("body",),
+                "msg": "Send a JSON object with email and password.",
+                "type": "value_error",
+            }
+        ]
+
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": details})
 
 
 @app.get("/api/auth/me")

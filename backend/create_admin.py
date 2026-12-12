@@ -1,12 +1,19 @@
 import getpass
-import re
 import sqlite3
 import sys
 import warnings
 
 from argon2.exceptions import HashingError
+from pydantic import ValidationError
 
-from backend.main import EmailAlreadyRegisteredError, RegistrationRequest, create_account
+from backend.main import (
+    BLANK_PASSWORD_MESSAGE,
+    INVALID_EMAIL_MESSAGE,
+    EmailAlreadyRegisteredError,
+    RegistrationRequest,
+    create_account,
+    validate_account_email,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -15,9 +22,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Usage: python -m backend.create_admin <email>", file=sys.stderr)
         return 2
 
-    email = arguments[0]
-    if re.fullmatch(r"[^@\s]+@[^@\s]+", email) is None:
-        print("Enter a valid email address.", file=sys.stderr)
+    try:
+        email = validate_account_email(arguments[0])
+    except ValueError:
+        print(INVALID_EMAIL_MESSAGE, file=sys.stderr)
         return 2
 
     try:
@@ -33,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
     except EmailAlreadyRegisteredError:
         print("Email already registered.", file=sys.stderr)
         return 1
+    except ValidationError:
+        print(BLANK_PASSWORD_MESSAGE, file=sys.stderr)
+        return 2
     except (sqlite3.Error, HashingError, ValueError):
         print("Could not create the admin account.", file=sys.stderr)
         return 1
