@@ -1,10 +1,12 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import AdminBookings from './AdminBookings'
 import AdminPortal from './AdminPortal'
 import MyBookings from './MyBookings'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
 
 type AuthMode = 'signIn' | 'register'
 type CustomerView = 'events' | 'bookings'
+type AdminView = 'events' | 'bookings'
 type UserRole = 'admin' | 'user'
 
 interface UserProfile {
@@ -146,6 +148,7 @@ export default function App() {
   const [profileState, setProfileState] = useState<ProfileLoadState>({ status: 'idle' })
   const [profileAttempt, setProfileAttempt] = useState(0)
   const [customerView, setCustomerView] = useState<CustomerView>('events')
+  const [adminView, setAdminView] = useState<AdminView>('events')
   const submitInFlightRef = useRef(false)
   const profileRequestIdRef = useRef(0)
 
@@ -225,6 +228,7 @@ export default function App() {
       setProfileState({ status: 'loading' })
       setProfileAttempt(0)
       setCustomerView('events')
+      setAdminView('events')
       setAccessToken(payload.access_token)
       setSignedInEmail(submittedEmail)
       setPassword('')
@@ -301,6 +305,7 @@ export default function App() {
     setProfileState({ status: 'idle' })
     setProfileAttempt(0)
     setCustomerView('events')
+    setAdminView('events')
     setPassword('')
     setRegisterPassword('')
     setErrorMessage(reason ?? null)
@@ -431,13 +436,24 @@ export default function App() {
 
             <nav aria-label="Account navigation" className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               {isAdmin && (
-                <button
-                  type="button"
-                  aria-current="page"
-                  className={navButtonClass(true)}
-                >
-                  Event management
-                </button>
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={adminView === 'events'}
+                    onClick={() => setAdminView('events')}
+                    className={navButtonClass(adminView === 'events')}
+                  >
+                    Event management
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={adminView === 'bookings'}
+                    onClick={() => setAdminView('bookings')}
+                    className={navButtonClass(adminView === 'bookings')}
+                  >
+                    All Bookings
+                  </button>
+                </>
               )}
               {isCustomer && (
                 <>
@@ -517,11 +533,18 @@ export default function App() {
               </p>
             </section>
           ) : isAdmin ? (
-            <AdminPortal
-              accessToken={accessToken}
-              adminEmail={displayEmail}
-              onUnauthorized={handleUnauthorized}
-            />
+            adminView === 'bookings' ? (
+              <AdminBookings
+                accessToken={accessToken}
+                onUnauthorized={handleUnauthorized}
+              />
+            ) : (
+              <AdminPortal
+                accessToken={accessToken}
+                adminEmail={displayEmail}
+                onUnauthorized={handleUnauthorized}
+              />
+            )
           ) : customerView === 'bookings' ? (
             <MyBookings
               accessToken={accessToken}
