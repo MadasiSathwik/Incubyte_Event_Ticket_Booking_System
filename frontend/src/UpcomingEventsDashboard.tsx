@@ -229,7 +229,7 @@ export default function UpcomingEventsDashboard({
   const localBookingIdempotency = useBookingIdempotencyKey(
     externalBookingIdempotency === undefined ? accessToken : '',
   )
-  const { getOrCreateIdempotencyKey, clearIdempotencyKey } =
+  const { getOrCreateIdempotencyKey, getPendingPurchase, clearIdempotencyKey } =
     externalBookingIdempotency ?? localBookingIdempotency
 
   useEffect(() => {
@@ -838,6 +838,25 @@ export default function UpcomingEventsDashboard({
     bookTriggerRef.current = triggerElement
     clearCardBookingError(event.id)
     setDashboardBookingAlert(null)
+
+    const hasDraftQuantity = Object.prototype.hasOwnProperty.call(ticketQuantities, event.id)
+    if (!hasDraftQuantity) {
+      const pendingPurchase = getPendingPurchase(event.id)
+      if (pendingPurchase !== null) {
+        setTicketQuantities((prev) => ({
+          ...prev,
+          [event.id]: String(pendingPurchase.quantity),
+        }))
+        if (pendingPurchase.quantity > event.seats_available) {
+          const seatWord = event.seats_available === 1 ? 'seat remains' : 'seats remain'
+          setCardBookingError(
+            event.id,
+            `Only ${event.seats_available} ${seatWord} for your previous ${pendingPurchase.quantity}-ticket request. Adjust the quantity before booking.`,
+          )
+        }
+      }
+    }
+
     setDrawerEventSnapshot(event)
   }
 

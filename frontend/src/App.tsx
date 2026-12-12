@@ -88,15 +88,19 @@ export default function App() {
   const sessionEpochRef = useRef(0)
 
   const bookingSessionKey = accessToken !== null ? `session-${sessionEpoch}` : ''
-  const { getOrCreateIdempotencyKey, clearIdempotencyKey: clearPendingBookingKey } =
-    useBookingIdempotencyKey(bookingSessionKey)
+  const {
+    getOrCreateIdempotencyKey,
+    getPendingPurchase,
+    clearIdempotencyKey: clearPendingBookingKey,
+  } = useBookingIdempotencyKey(bookingSessionKey)
 
   const bookingIdempotency = useMemo(
     () => ({
       getOrCreateIdempotencyKey,
+      getPendingPurchase,
       clearIdempotencyKey: clearPendingBookingKey,
     }),
-    [getOrCreateIdempotencyKey, clearPendingBookingKey],
+    [getOrCreateIdempotencyKey, getPendingPurchase, clearPendingBookingKey],
   )
 
   useEffect(() => {

@@ -14,8 +14,15 @@ export interface BookingPurchaseIntent {
   expectedTicketPrice: string
 }
 
+export interface PendingPurchaseSummary {
+  eventId: number
+  quantity: number
+  normalizedExpectedPrice: string
+}
+
 export interface BookingIdempotencyController {
   getOrCreateIdempotencyKey: (intent: BookingPurchaseIntent) => string
+  getPendingPurchase: (eventId: number) => PendingPurchaseSummary | null
   clearIdempotencyKey: (expectedKey?: string) => void
 }
 
@@ -137,8 +144,31 @@ export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotency
     [sessionKey],
   )
 
+  const getPendingPurchase = useCallback(
+    (eventId: number): PendingPurchaseSummary | null => {
+      if (sessionKey.length === 0) {
+        return null
+      }
+      const existing = pendingKeyRef.current
+      if (
+        existing === null ||
+        existing.sessionKey !== sessionKey ||
+        existing.eventId !== eventId
+      ) {
+        return null
+      }
+      return {
+        eventId: existing.eventId,
+        quantity: existing.quantity,
+        normalizedExpectedPrice: existing.normalizedExpectedPrice,
+      }
+    },
+    [sessionKey],
+  )
+
   return {
     getOrCreateIdempotencyKey,
+    getPendingPurchase,
     clearIdempotencyKey,
   }
 }
