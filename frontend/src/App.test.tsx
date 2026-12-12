@@ -1308,3 +1308,156 @@ test('admin edits an existing upcoming event from the Admin Portal and sees upda
     fetchMock.mockRestore()
   }
 })
+
+test('admin adds seats to an existing upcoming event from the Admin Portal and sees updated seat count', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-add-seats-token'
+  const nextYear = new Date().getUTCFullYear() + 1
+
+  let currentEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: `${nextYear}-06-18T14:00:00Z`,
+    ticket_price: '249.50',
+    seats_available: 10,
+  }
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'admin' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([currentEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events/42/add-seats' && method === 'POST') {
+      const rawBody = typeof init?.body === 'string' ? init.body : '{}'
+      const parsed = JSON.parse(rawBody) as { seats?: unknown }
+      const addedSeats = typeof parsed.seats === 'number' ? parsed.seats : 0
+      currentEvent = {
+        ...currentEvent,
+        seats_available: currentEvent.seats_available + addedSeats,
+      }
+      return new Response(
+        JSON.stringify({
+          id: currentEvent.id,
+          seats_available: currentEvent.seats_available,
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
+    fireEvent.click(adminPortalButton)
+
+    const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+
+    const adminSection = managementHeading.closest<HTMLElement>('section, main')
+    expect(adminSection).not.toBeNull()
+    if (!adminSection) {
+      throw new Error('Expected Event management heading to be inside a section or main container')
+    }
+    const adminScope = within(adminSection)
+
+    const jazzName = await adminScope.findByText('Hyderabad Jazz Night')
+    const jazzContainer = jazzName.closest<HTMLElement>('li, article, tr') ?? adminSection
+    expect(
+      within(jazzContainer).getByText(/^(?:available seats:\s*)?10(?:\s+seats?(?:\s+available|\s+left)?)?$/i),
+    ).toBeTruthy()
+
+    fireEvent.click(within(jazzContainer).getByRole('button', { name: /^add seats$/i }))
+
+    const additionalSeatsInput = await screen.findByLabelText(/^additional seats$/i)
+    const addSeatsForm = additionalSeatsInput.closest('form')
+    expect(addSeatsForm).not.toBeNull()
+    if (!addSeatsForm) {
+      throw new Error('Expected Additional seats field to be inside a form')
+    }
+    const formScope = within(addSeatsForm)
+
+    fireEvent.change(additionalSeatsInput, { target: { value: '5' } })
+    fireEvent.click(
+      formScope.getByRole('button', {
+        name: /^(?:add seats|confirm|save(?: seats)?|submit)$/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/events/42/add-seats', 'POST')).toHaveLength(1)
+    })
+
+    const [, addSeatsOptions] = findRequestCalls(fetchMock, '/api/events/42/add-seats', 'POST')[0]
+    expect(new Headers(addSeatsOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+    expect(new Headers(addSeatsOptions?.headers).get('content-type')).toMatch(/application\/json/i)
+
+    const rawBody = addSeatsOptions?.body
+    expect(typeof rawBody).toBe('string')
+    const parsedBody: { seats?: unknown } = JSON.parse(typeof rawBody === 'string' ? rawBody : '{}')
+    expect(typeof parsedBody.seats).toBe('number')
+    expect(Number.isInteger(parsedBody.seats)).toBe(true)
+    expect(parsedBody).toEqual({ seats: 5 })
+
+    await waitFor(() => {
+      const updatedName = adminScope.getByText('Hyderabad Jazz Night')
+      const updatedContainer = updatedName.closest<HTMLElement>('li, article, tr') ?? adminSection
+      expect(
+        within(updatedContainer).getByText(
+          /^(?:available seats:\s*)?15(?:\s+seats?(?:\s+available|\s+left)?)?$/i,
+        ),
+      ).toBeTruthy()
+      expect(
+        within(updatedContainer).queryByText(
+          /^(?:available seats:\s*)?10(?:\s+seats?(?:\s+available|\s+left)?)?$/i,
+        ),
+      ).toBeNull()
+    })
+
+    const confirmation = await adminScope.findByRole('status')
+    expect(confirmation.textContent).toMatch(/added|seats|updated/i)
+    expect(confirmation.textContent).toMatch(/15|5/)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
