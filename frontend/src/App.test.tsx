@@ -506,7 +506,10 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
 
     const body = bookOptions?.body
     expect(typeof body).toBe('string')
-    expect(JSON.parse(typeof body === 'string' ? body : '')).toEqual({ tickets: 2 })
+    expect(JSON.parse(typeof body === 'string' ? body : '')).toEqual({
+      tickets: 2,
+      expected_ticket_price: '249.50',
+    })
 
     const confirmation = await screen.findByRole('status')
     expect(confirmation.textContent).toMatch(/book|confirm/i)
