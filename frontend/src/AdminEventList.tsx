@@ -11,12 +11,25 @@ export interface AdminEventRefreshRequest {
   silent: boolean
 }
 
+export interface AdminEventSeatPatch {
+  eventId: number
+  seatsAvailable: number
+  sequence: number
+}
+
+export type AdminCardAction = {
+  eventId: number
+  mode: 'edit' | 'addSeats'
+}
+
 interface AdminEventListProps {
   accessToken: string
   refreshRequest: AdminEventRefreshRequest
-  editingEventId: number | null
+  seatPatch: AdminEventSeatPatch | null
+  activeCardAction: AdminCardAction | null
   isMutating: boolean
   onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
+  onAddSeats: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
   onUnauthorized: () => void
 }
 
@@ -55,18 +68,28 @@ function getSeatIndicator(seatsAvailable: number): SeatIndicatorStyle {
 
 interface AdminEventCardProps {
   event: UpcomingEvent
-  isEditing: boolean
+  activeMode: 'edit' | 'addSeats' | null
   isMutating: boolean
   onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
+  onAddSeats: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
 }
 
-function AdminEventCard({ event, isEditing, isMutating, onEditEvent }: AdminEventCardProps) {
+function AdminEventCard({
+  event,
+  activeMode,
+  isMutating,
+  onEditEvent,
+  onAddSeats,
+}: AdminEventCardProps) {
+  const isEditing = activeMode === 'edit'
+  const isAddingSeats = activeMode === 'addSeats'
+  const isHighlighted = activeMode !== null
   const seatIndicator = getSeatIndicator(event.seats_available)
 
   return (
     <li
       className={`event-card-reveal relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-amber-400/45 hover:shadow-[0_28px_72px_-24px_rgba(245,158,11,0.22)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-6 ${
-        isEditing ? 'border-amber-400/65' : 'border-amber-500/20'
+        isHighlighted ? 'border-amber-400/65' : 'border-amber-500/20'
       }`}
     >
       <div
@@ -136,21 +159,40 @@ function AdminEventCard({ event, isEditing, isMutating, onEditEvent }: AdminEven
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-500/15 pt-4">
           <span className="text-xs font-medium text-stone-400">
-            {isEditing ? 'Currently editing' : 'Schedule & pricing'}
+            {isEditing
+              ? 'Editing details'
+              : isAddingSeats
+                ? 'Adding seats'
+                : 'Schedule & pricing'}
           </span>
-          <button
-            type="button"
-            disabled={isMutating}
-            aria-pressed={isEditing}
-            onClick={(clickEvent) => onEditEvent(event, clickEvent.currentTarget)}
-            className={`inline-flex items-center justify-center rounded-lg px-4 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60 ${
-              isEditing
-                ? 'bg-amber-400 text-[#090807]'
-                : 'border border-amber-500/40 bg-transparent text-amber-200 hover:border-amber-400 hover:bg-amber-400/10'
-            }`}
-          >
-            Edit
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isMutating}
+              aria-pressed={isAddingSeats}
+              onClick={(clickEvent) => onAddSeats(event, clickEvent.currentTarget)}
+              className={`inline-flex items-center justify-center rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60 ${
+                isAddingSeats
+                  ? 'bg-amber-400 text-[#090807]'
+                  : 'border border-amber-500/40 bg-transparent text-amber-200 hover:border-amber-400 hover:bg-amber-400/10'
+              }`}
+            >
+              Add seats
+            </button>
+            <button
+              type="button"
+              disabled={isMutating}
+              aria-pressed={isEditing}
+              onClick={(clickEvent) => onEditEvent(event, clickEvent.currentTarget)}
+              className={`inline-flex items-center justify-center rounded-lg px-4 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60 ${
+                isEditing
+                  ? 'bg-amber-400 text-[#090807]'
+                  : 'border border-amber-500/40 bg-transparent text-amber-200 hover:border-amber-400 hover:bg-amber-400/10'
+              }`}
+            >
+              Edit
+            </button>
+          </div>
         </div>
       </div>
     </li>
@@ -160,9 +202,11 @@ function AdminEventCard({ event, isEditing, isMutating, onEditEvent }: AdminEven
 export default function AdminEventList({
   accessToken,
   refreshRequest,
-  editingEventId,
+  seatPatch,
+  activeCardAction,
   isMutating,
   onEditEvent,
+  onAddSeats,
   onUnauthorized,
 }: AdminEventListProps) {
   const [state, setState] = useState<AdminEventsLoadState>({ status: 'loading' })
@@ -173,6 +217,27 @@ export default function AdminEventList({
   const hasLoadedEventsRef = useRef(false)
   const previousTokenRef = useRef<string | null>(null)
   const previousRetryRef = useRef(0)
+  const lastAppliedPatchSeqRef = useRef(0)
+
+  useEffect(() => {
+    if (seatPatch === null || seatPatch.sequence === lastAppliedPatchSeqRef.current) {
+      return
+    }
+    lastAppliedPatchSeqRef.current = seatPatch.sequence
+    setState((prev) => {
+      if (prev.status !== 'loaded') {
+        return prev
+      }
+      return {
+        status: 'loaded',
+        events: prev.events.map((item) =>
+          item.id === seatPatch.eventId
+            ? { ...item, seats_available: seatPatch.seatsAvailable }
+            : item,
+        ),
+      }
+    })
+  }, [seatPatch])
 
   useEffect(() => {
     const tokenChanged = previousTokenRef.current !== accessToken
@@ -349,9 +414,14 @@ export default function AdminEventList({
             <AdminEventCard
               key={event.id}
               event={event}
-              isEditing={editingEventId === event.id}
+              activeMode={
+                activeCardAction !== null && activeCardAction.eventId === event.id
+                  ? activeCardAction.mode
+                  : null
+              }
               isMutating={isMutating}
               onEditEvent={onEditEvent}
+              onAddSeats={onAddSeats}
             />
           ))}
         </ul>

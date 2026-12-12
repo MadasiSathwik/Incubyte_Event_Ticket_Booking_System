@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import AdminEventList, { type AdminEventRefreshRequest } from './AdminEventList'
+import AddSeatsForm from './AddSeatsForm'
+import AdminEventList, {
+  type AdminCardAction,
+  type AdminEventRefreshRequest,
+  type AdminEventSeatPatch,
+} from './AdminEventList'
 import EventForm, {
   type EventFormFieldErrors,
   type EventFormValues,
@@ -19,21 +24,32 @@ type ActiveEventEditor =
   | { mode: 'closed' }
   | { mode: 'create'; sessionId: number }
   | { mode: 'edit'; event: UpcomingEvent; sessionId: number }
+  | { mode: 'addSeats'; event: UpcomingEvent; sessionId: number }
 
-interface EventActionConfirmation {
-  kind: 'created' | 'updated'
-  id: number | null
-  eventCode: string
-  name: string
-}
+type EventActionConfirmation =
+  | {
+      kind: 'created' | 'updated'
+      id: number | null
+      eventCode: string
+      name: string
+    }
+  | {
+      kind: 'seatsAdded'
+      id: number
+      eventCode: string
+      name: string
+      seatsAdded: number
+      seatsAvailable: number
+    }
 
 interface EventMutationApiResponse {
   id?: unknown
   event_code?: unknown
+  seats_available?: unknown
   detail?: unknown
 }
 
-const API_FIELD_MAP: Record<string, { key: keyof EventFormValues; label: string }> = {
+const API_FIELD_MAP: Record<string, { key: keyof EventFormValues | null; label: string }> = {
   event_code: { key: 'eventCode', label: 'Event code' },
   name: { key: 'name', label: 'Event name' },
   venue: { key: 'venue', label: 'Venue' },
@@ -41,6 +57,7 @@ const API_FIELD_MAP: Record<string, { key: keyof EventFormValues; label: string 
   starts_at: { key: 'startsAtLocal', label: 'Start date and time' },
   ticket_price: { key: 'ticketPrice', label: 'Ticket price' },
   seats_available: { key: 'seatsAvailable', label: 'Available seats' },
+  seats: { key: null, label: 'Additional seats' },
 }
 
 function parseApiErrorDetail(payload: EventMutationApiResponse | null): {
@@ -76,7 +93,7 @@ function parseApiErrorDetail(payload: EventMutationApiResponse | null): {
       continue
     }
 
-    let mappedField: { key: keyof EventFormValues; label: string } | undefined
+    let mappedField: { key: keyof EventFormValues | null; label: string } | undefined
     if (Array.isArray(candidate.loc)) {
       for (let index = candidate.loc.length - 1; index >= 0; index -= 1) {
         const segment = candidate.loc[index]
@@ -88,7 +105,7 @@ function parseApiErrorDetail(payload: EventMutationApiResponse | null): {
     }
 
     if (mappedField !== undefined) {
-      if (!(mappedField.key in fieldErrors)) {
+      if (mappedField.key !== null && !(mappedField.key in fieldErrors)) {
         fieldErrors[mappedField.key] = msg
       }
       messages.push(`${mappedField.label}: ${msg}`)
@@ -115,6 +132,33 @@ function buildEditInitialValues(event: UpcomingEvent): EventFormValues {
   }
 }
 
+function formatConfirmationCopy(confirmation: EventActionConfirmation): {
+  eyebrow: string
+  message: string
+} {
+  switch (confirmation.kind) {
+    case 'created':
+      return {
+        eyebrow: 'Event Created',
+        message: `Published "${confirmation.name}" (${confirmation.eventCode}) to the upcoming schedule.`,
+      }
+    case 'updated':
+      return {
+        eyebrow: 'Event Updated',
+        message: `Saved updates for "${confirmation.name}" (${confirmation.eventCode}).`,
+      }
+    case 'seatsAdded':
+      return {
+        eyebrow: 'Seats Added',
+        message: `Added ${confirmation.seatsAdded} ${
+          confirmation.seatsAdded === 1 ? 'seat' : 'seats'
+        } to "${confirmation.name}" (${confirmation.eventCode}). Updated availability: ${
+          confirmation.seatsAvailable
+        } ${confirmation.seatsAvailable === 1 ? 'seat' : 'seats'}.`,
+      }
+  }
+}
+
 export default function AdminPortal({
   accessToken,
   adminEmail,
@@ -131,13 +175,15 @@ export default function AdminPortal({
     attempt: 0,
     silent: false,
   })
+  const [seatPatch, setSeatPatch] = useState<AdminEventSeatPatch | null>(null)
 
   const editorSessionCounterRef = useRef(0)
+  const seatPatchSeqRef = useRef(0)
   const submitInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
   const submitAbortRef = useRef<AbortController | null>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
-  const editTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const cardActionTriggerRef = useRef<HTMLButtonElement | null>(null)
   const confirmationRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -160,27 +206,39 @@ export default function AdminPortal({
       return
     }
     editorSessionCounterRef.current += 1
-    editTriggerRef.current = null
+    cardActionTriggerRef.current = null
     setSubmitError(null)
     setServerFieldErrors({})
     setActionConfirmation(null)
     setActiveEditor({ mode: 'create', sessionId: editorSessionCounterRef.current })
   }
 
-  function handleOpenEditForm(event: UpcomingEvent, triggerElement: HTMLButtonElement) {
+  function openCardEditor(
+    mode: 'edit' | 'addSeats',
+    event: UpcomingEvent,
+    triggerElement: HTMLButtonElement,
+  ) {
     if (submitInFlightRef.current) {
       return
     }
     editorSessionCounterRef.current += 1
-    editTriggerRef.current = triggerElement
+    cardActionTriggerRef.current = triggerElement
     setSubmitError(null)
     setServerFieldErrors({})
     setActionConfirmation(null)
     setActiveEditor({
-      mode: 'edit',
+      mode,
       event,
       sessionId: editorSessionCounterRef.current,
     })
+  }
+
+  function handleOpenEditForm(event: UpcomingEvent, triggerElement: HTMLButtonElement) {
+    openCardEditor('edit', event, triggerElement)
+  }
+
+  function handleOpenAddSeatsForm(event: UpcomingEvent, triggerElement: HTMLButtonElement) {
+    openCardEditor('addSeats', event, triggerElement)
   }
 
   function handleCancelForm() {
@@ -188,16 +246,20 @@ export default function AdminPortal({
       return
     }
     const previousMode = activeEditor.mode
-    const editTrigger = editTriggerRef.current
-    editTriggerRef.current = null
+    const cardTrigger = cardActionTriggerRef.current
+    cardActionTriggerRef.current = null
 
     setActiveEditor({ mode: 'closed' })
     setSubmitError(null)
     setServerFieldErrors({})
 
     queueMicrotask(() => {
-      if (previousMode === 'edit' && editTrigger !== null && editTrigger.isConnected) {
-        editTrigger.focus()
+      if (
+        (previousMode === 'edit' || previousMode === 'addSeats') &&
+        cardTrigger !== null &&
+        cardTrigger.isConnected
+      ) {
+        cardTrigger.focus()
       } else {
         createButtonRef.current?.focus()
       }
@@ -217,16 +279,22 @@ export default function AdminPortal({
     }
   }
 
-  async function handleFormSubmit(payload: EventSubmissionPayload) {
-    if (submitInFlightRef.current || activeEditor.mode === 'closed') {
+  async function executeAdminMutation(options: {
+    url: string
+    method: 'POST' | 'PUT'
+    body: unknown
+    actionNoun: string
+    refreshOnNotFound: boolean
+    handleStatusError?: (
+      status: number,
+      parsedError: { summary: string | null; fieldErrors: EventFormFieldErrors },
+    ) => boolean
+    isSuccessStatus: (response: Response) => boolean
+    onSuccess: (apiBody: EventMutationApiResponse | null) => void
+  }) {
+    if (submitInFlightRef.current) {
       return
     }
-
-    const isEdit = activeEditor.mode === 'edit'
-    const targetEventId = isEdit ? activeEditor.event.id : null
-    const requestUrl = isEdit ? `/api/events/${targetEventId}` : '/api/events'
-    const method = isEdit ? 'PUT' : 'POST'
-    const actionNoun = isEdit ? 'update' : 'create'
 
     const controller = new AbortController()
     submitAbortRef.current = controller
@@ -236,13 +304,13 @@ export default function AdminPortal({
     setServerFieldErrors({})
 
     try {
-      const response = await fetch(requestUrl, {
-        method,
+      const response = await fetch(options.url, {
+        method: options.method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(options.body),
         signal: controller.signal,
       })
 
@@ -271,13 +339,13 @@ export default function AdminPortal({
       if (response.status === 403) {
         setSubmitError(
           parsedError.summary !== null
-            ? `${parsedError.summary}. Only administrators can ${actionNoun} events.`
-            : `Admin access required. Only administrators can ${actionNoun} events.`,
+            ? `${parsedError.summary}. Only administrators can ${options.actionNoun}.`
+            : `Admin access required. Only administrators can ${options.actionNoun}.`,
         )
         return
       }
 
-      if (isEdit && response.status === 404) {
+      if (options.refreshOnNotFound && response.status === 404) {
         triggerSilentListRefresh()
         setSubmitError(
           parsedError.summary !== null
@@ -287,64 +355,24 @@ export default function AdminPortal({
         return
       }
 
-      if (response.status === 409) {
-        const isStaleSeatConflict =
-          isEdit && parsedError.summary !== null && /seat/i.test(parsedError.summary)
-        if (isStaleSeatConflict) {
-          triggerSilentListRefresh()
-          setServerFieldErrors({
-            seatsAvailable: 'Cancel and reopen Edit to use the refreshed seat count.',
-          })
-          setSubmitError(
-            `${parsedError.summary}. The event list has been refreshed — cancel and reopen Edit to save with the latest seat count.`,
-          )
-          return
-        }
-
-        setServerFieldErrors({ eventCode: 'Use a unique event code.' })
-        setSubmitError(
-          parsedError.summary !== null
-            ? `${parsedError.summary}. Choose a different event code and try again.`
-            : 'An event with this event code already exists. Choose a different event code and try again.',
-        )
+      if (options.handleStatusError?.(response.status, parsedError) === true) {
         return
       }
 
       if (response.status === 400 || response.status === 422) {
         setServerFieldErrors(parsedError.fieldErrors)
         setSubmitError(
-          parsedError.summary ?? 'Please review the event fields and fix any validation errors.',
+          parsedError.summary ?? 'Please review the submitted details and fix any validation errors.',
         )
         return
       }
 
-      const expectedOk = isEdit ? response.ok : response.status === 201 || response.ok
-      if (!expectedOk) {
-        setSubmitError(`Unable to ${actionNoun} this event right now. Please try again.`)
+      if (!options.isSuccessStatus(response)) {
+        setSubmitError(`Unable to ${options.actionNoun} right now. Please try again.`)
         return
       }
 
-      const confirmedCode =
-        typeof apiBody?.event_code === 'string' && apiBody.event_code.trim().length > 0
-          ? apiBody.event_code
-          : payload.event_code
-      const confirmedId = typeof apiBody?.id === 'number' ? apiBody.id : targetEventId
-
-      editTriggerRef.current = null
-      setActiveEditor({ mode: 'closed' })
-      setSubmitError(null)
-      setServerFieldErrors({})
-      setActionConfirmation({
-        kind: isEdit ? 'updated' : 'created',
-        id: confirmedId,
-        eventCode: confirmedCode,
-        name: payload.name,
-      })
-      triggerSilentListRefresh()
-
-      queueMicrotask(() => {
-        confirmationRef.current?.focus()
-      })
+      options.onSuccess(apiBody)
     } catch {
       if (!isMountedRef.current || controller.signal.aborted) {
         return
@@ -362,6 +390,144 @@ export default function AdminPortal({
       }
     }
   }
+
+  async function handleFormSubmit(payload: EventSubmissionPayload) {
+    if (activeEditor.mode !== 'create' && activeEditor.mode !== 'edit') {
+      return
+    }
+
+    const isEdit = activeEditor.mode === 'edit'
+    const targetEventId = isEdit ? activeEditor.event.id : null
+
+    await executeAdminMutation({
+      url: isEdit ? `/api/events/${targetEventId}` : '/api/events',
+      method: isEdit ? 'PUT' : 'POST',
+      body: payload,
+      actionNoun: isEdit ? 'update events' : 'create events',
+      refreshOnNotFound: isEdit,
+      handleStatusError: (status, parsedError) => {
+        if (status !== 409) {
+          return false
+        }
+        const isStaleSeatConflict =
+          isEdit && parsedError.summary !== null && /seat/i.test(parsedError.summary)
+        if (isStaleSeatConflict) {
+          triggerSilentListRefresh()
+          setServerFieldErrors({
+            seatsAvailable: 'Cancel and reopen Edit to use the refreshed seat count.',
+          })
+          setSubmitError(
+            `${parsedError.summary}. The event list has been refreshed — cancel and reopen Edit to save with the latest seat count.`,
+          )
+          return true
+        }
+
+        setServerFieldErrors({ eventCode: 'Use a unique event code.' })
+        setSubmitError(
+          parsedError.summary !== null
+            ? `${parsedError.summary}. Choose a different event code and try again.`
+            : 'An event with this event code already exists. Choose a different event code and try again.',
+        )
+        return true
+      },
+      isSuccessStatus: (response) => (isEdit ? response.ok : response.status === 201 || response.ok),
+      onSuccess: (apiBody) => {
+        const confirmedCode =
+          typeof apiBody?.event_code === 'string' && apiBody.event_code.trim().length > 0
+            ? apiBody.event_code
+            : payload.event_code
+        const confirmedId = typeof apiBody?.id === 'number' ? apiBody.id : targetEventId
+
+        cardActionTriggerRef.current = null
+        setActiveEditor({ mode: 'closed' })
+        setSubmitError(null)
+        setServerFieldErrors({})
+        setActionConfirmation({
+          kind: isEdit ? 'updated' : 'created',
+          id: confirmedId,
+          eventCode: confirmedCode,
+          name: payload.name,
+        })
+        triggerSilentListRefresh()
+
+        queueMicrotask(() => {
+          confirmationRef.current?.focus()
+        })
+      },
+    })
+  }
+
+  async function handleAddSeatsSubmit(seatsToAdd: number) {
+    if (activeEditor.mode !== 'addSeats') {
+      return
+    }
+
+    const targetEvent = activeEditor.event
+
+    await executeAdminMutation({
+      url: `/api/events/${targetEvent.id}/add-seats`,
+      method: 'POST',
+      body: { seats: seatsToAdd },
+      actionNoun: 'add seats',
+      refreshOnNotFound: true,
+      handleStatusError: (status, parsedError) => {
+        if (status !== 409) {
+          return false
+        }
+        setSubmitError(
+          parsedError.summary !== null
+            ? `${parsedError.summary}. Enter a smaller seat count and try again.`
+            : 'Adding those seats exceeds the supported maximum. Enter a smaller seat count and try again.',
+        )
+        return true
+      },
+      isSuccessStatus: (response) => response.ok,
+      onSuccess: (apiBody) => {
+        if (
+          typeof apiBody?.seats_available !== 'number' ||
+          !Number.isInteger(apiBody.seats_available) ||
+          apiBody.seats_available < 0
+        ) {
+          setSubmitError('Received an unexpected seat count response. Please try again.')
+          return
+        }
+
+        const updatedSeats = apiBody.seats_available
+        const confirmedId = typeof apiBody.id === 'number' ? apiBody.id : targetEvent.id
+
+        seatPatchSeqRef.current += 1
+        setSeatPatch({
+          eventId: targetEvent.id,
+          seatsAvailable: updatedSeats,
+          sequence: seatPatchSeqRef.current,
+        })
+
+        cardActionTriggerRef.current = null
+        setActiveEditor({ mode: 'closed' })
+        setSubmitError(null)
+        setServerFieldErrors({})
+        setActionConfirmation({
+          kind: 'seatsAdded',
+          id: confirmedId,
+          eventCode: targetEvent.event_code,
+          name: targetEvent.name,
+          seatsAdded: seatsToAdd,
+          seatsAvailable: updatedSeats,
+        })
+
+        queueMicrotask(() => {
+          confirmationRef.current?.focus()
+        })
+      },
+    })
+  }
+
+  const activeCardAction: AdminCardAction | null =
+    activeEditor.mode === 'edit' || activeEditor.mode === 'addSeats'
+      ? { eventId: activeEditor.event.id, mode: activeEditor.mode }
+      : null
+  const confirmationCopy =
+    actionConfirmation !== null ? formatConfirmationCopy(actionConfirmation) : null
 
   return (
     <section
@@ -418,12 +584,12 @@ export default function AdminPortal({
             {adminEmail !== null && <span className="text-sm text-stone-300">{adminEmail}</span>}
           </div>
           <p className="text-sm leading-relaxed text-stone-300">
-            Create upcoming events or update scheduled event details, venues, and pricing.
+            Create upcoming events, update scheduled details, or expand available seat capacity.
           </p>
         </div>
       </div>
 
-      {actionConfirmation !== null && (
+      {actionConfirmation !== null && confirmationCopy !== null && (
         <div
           ref={confirmationRef}
           tabIndex={-1}
@@ -434,12 +600,10 @@ export default function AdminPortal({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-                {actionConfirmation.kind === 'created' ? 'Event Created' : 'Event Updated'}
+                {confirmationCopy.eyebrow}
               </p>
               <p className="mt-1 text-base font-bold tracking-tight text-[#faf7f2] sm:text-lg">
-                {actionConfirmation.kind === 'created'
-                  ? `Published "${actionConfirmation.name}" (${actionConfirmation.eventCode}) to the upcoming schedule.`
-                  : `Saved updates for "${actionConfirmation.name}" (${actionConfirmation.eventCode}).`}
+                {confirmationCopy.message}
               </p>
             </div>
 
@@ -495,12 +659,26 @@ export default function AdminPortal({
         />
       )}
 
+      {activeEditor.mode === 'addSeats' && (
+        <AddSeatsForm
+          key={`add-seats-${activeEditor.event.id}-${activeEditor.sessionId}`}
+          event={activeEditor.event}
+          isSubmitting={isSubmitting}
+          serverError={submitError}
+          onClearServerError={() => handleClearServerError()}
+          onSubmit={handleAddSeatsSubmit}
+          onCancel={handleCancelForm}
+        />
+      )}
+
       <AdminEventList
         accessToken={accessToken}
         refreshRequest={eventListRefresh}
-        editingEventId={activeEditor.mode === 'edit' ? activeEditor.event.id : null}
+        seatPatch={seatPatch}
+        activeCardAction={activeCardAction}
         isMutating={isSubmitting}
         onEditEvent={handleOpenEditForm}
+        onAddSeats={handleOpenAddSeatsForm}
         onUnauthorized={onUnauthorized}
       />
     </section>
