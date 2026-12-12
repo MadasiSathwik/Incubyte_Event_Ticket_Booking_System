@@ -488,3 +488,103 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
     fetchMock.mockRestore()
   }
 })
+
+test('signed-in customer opens My Bookings and views confirmed booking details', async () => {
+  const email = 'attendee@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-bookings-bearer-token'
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 5,
+  }
+  const myBooking = {
+    id: 73,
+    event_id: 42,
+    tickets: 2,
+    total_price: '499.00',
+    booked_at: '2026-12-11T10:00:00+00:00',
+    status: 'confirmed',
+  }
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([jazzEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/bookings/me' && method === 'GET') {
+      return new Response(JSON.stringify([myBooking]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await screen.findByRole('heading', { name: /^upcoming events$/i })
+
+    fireEvent.click(screen.getByRole('button', { name: /^my bookings$/i }))
+
+    const findBookingsCalls = () =>
+      fetchMock.mock.calls.filter(([url, options]) => {
+        const requestUrl =
+          typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
+        return (
+          requestUrl === '/api/bookings/me' &&
+          (options?.method ?? 'GET').toUpperCase() === 'GET'
+        )
+      })
+
+    await waitFor(() => {
+      expect(findBookingsCalls()).toHaveLength(1)
+    })
+
+    const [, bookingsOptions] = findBookingsCalls()[0]
+    expect(new Headers(bookingsOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+
+    const bookingsHeading = await screen.findByRole('heading', { name: /my bookings/i })
+    const bookingsRegion = bookingsHeading.closest('section, main') ?? document.body
+
+    await within(bookingsRegion).findByText(/(?:^|\b|#)73\b/)
+    expect(
+      within(bookingsRegion).getByText(/^(?:tickets:\s*)?2(?:\s+tickets?)?$/i),
+    ).toBeTruthy()
+    expect(within(bookingsRegion).getByText(/499\.00/)).toBeTruthy()
+    expect(within(bookingsRegion).getAllByText(/\bconfirmed\b/i).length).toBeGreaterThan(0)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
