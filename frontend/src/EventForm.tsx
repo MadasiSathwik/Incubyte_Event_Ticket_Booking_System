@@ -29,6 +29,9 @@ interface EventFormProps {
   submitLabel: string
   submittingLabel?: string
   initialValues?: Partial<EventFormValues>
+  readOnlyFields?: ReadonlyArray<keyof EventFormValues>
+  originalStartsAt?: string
+  preservedSeatsAvailable?: number
   isSubmitting: boolean
   serverError: string | null
   serverFieldErrors?: EventFormFieldErrors
@@ -47,6 +50,7 @@ interface EventFieldConfig {
   step?: string
   inputMode?: 'decimal' | 'numeric'
   colSpanClass?: string
+  readOnlyHint?: string
 }
 
 const DEFAULT_VALUES: EventFormValues = {
@@ -116,11 +120,12 @@ const EVENT_FIELDS: ReadonlyArray<EventFieldConfig> = [
     step: '1',
     inputMode: 'numeric',
     placeholder: '120',
+    readOnlyHint: 'Existing seat availability cannot be changed here.',
   },
 ]
 
 const INPUT_CLASS_NAME =
-  'mt-1.5 block w-full min-w-0 rounded-lg border bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] read-only:opacity-60 sm:text-sm'
+  'mt-1.5 block w-full min-w-0 rounded-lg border bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] read-only:cursor-not-allowed read-only:bg-[#0a0908] read-only:text-stone-300 read-only:opacity-75 sm:text-sm'
 
 function parseLocalDateTimeToUtc(
   rawValue: string,
@@ -160,6 +165,23 @@ function parseLocalDateTimeToUtc(
   }
 
   return { isoUtc: parsed.toISOString() }
+}
+
+function resolveUnchangedStartTimeUtc(originalStartsAt: string): { isoUtc: string } | { error: string } {
+  const timestamp = Date.parse(originalStartsAt)
+  if (Number.isNaN(timestamp)) {
+    return { error: 'Enter a valid start date and time.' }
+  }
+
+  if (timestamp <= Date.now()) {
+    return { error: 'Start date and time must be in the future.' }
+  }
+
+  if (/(?:Z|[+-]00:00)$/i.test(originalStartsAt)) {
+    return { isoUtc: originalStartsAt }
+  }
+
+  return { isoUtc: new Date(timestamp).toISOString() }
 }
 
 function parseTicketPrice(rawValue: string): { value: string } | { error: string } {
@@ -212,7 +234,14 @@ function parseSeatsAvailable(rawValue: string): { value: number } | { error: str
   return { value: parsed }
 }
 
-function validateAndBuildPayload(values: EventFormValues): {
+function validateAndBuildPayload(
+  values: EventFormValues,
+  options: {
+    preserveOriginalStartsAt: boolean
+    originalStartsAt?: string
+    preservedSeatsAvailable?: number
+  },
+): {
   payload?: EventSubmissionPayload
   errors: EventFormFieldErrors
 } {
@@ -238,7 +267,10 @@ function validateAndBuildPayload(values: EventFormValues): {
     errors.venue = 'Venue is required.'
   }
 
-  const startsAtResult = parseLocalDateTimeToUtc(values.startsAtLocal)
+  const startsAtResult =
+    options.preserveOriginalStartsAt && options.originalStartsAt !== undefined
+      ? resolveUnchangedStartTimeUtc(options.originalStartsAt)
+      : parseLocalDateTimeToUtc(values.startsAtLocal)
   if ('error' in startsAtResult) {
     errors.startsAtLocal = startsAtResult.error
   }
@@ -248,7 +280,13 @@ function validateAndBuildPayload(values: EventFormValues): {
     errors.ticketPrice = ticketPriceResult.error
   }
 
-  const seatsResult = parseSeatsAvailable(values.seatsAvailable)
+  const seatsResult =
+    options.preservedSeatsAvailable !== undefined
+      ? Number.isSafeInteger(options.preservedSeatsAvailable) &&
+        options.preservedSeatsAvailable >= 0
+        ? { value: options.preservedSeatsAvailable }
+        : { error: 'Available seats must be a non-negative whole number.' }
+      : parseSeatsAvailable(values.seatsAvailable)
   if ('error' in seatsResult) {
     errors.seatsAvailable = seatsResult.error
   }
@@ -283,6 +321,9 @@ export default function EventForm({
   submitLabel,
   submittingLabel = 'Saving…',
   initialValues,
+  readOnlyFields,
+  originalStartsAt,
+  preservedSeatsAvailable,
   isSubmitting,
   serverError,
   serverFieldErrors,
@@ -294,19 +335,27 @@ export default function EventForm({
   const headingId = `${formInstanceId}-heading`
   const firstInputRef = useRef<HTMLInputElement>(null)
 
+  const initialStartsAtLocal = initialValues?.startsAtLocal ?? DEFAULT_VALUES.startsAtLocal
   const [values, setValues] = useState<EventFormValues>(() => ({
     ...DEFAULT_VALUES,
     ...initialValues,
   }))
+  const [hasModifiedStartsAt, setHasModifiedStartsAt] = useState(false)
   const [clientErrors, setClientErrors] = useState<EventFormFieldErrors>({})
 
   useEffect(() => {
     firstInputRef.current?.focus()
   }, [])
 
+  const readOnlySet = new Set<keyof EventFormValues>(readOnlyFields ?? [])
+
   function handleFieldChange(fieldKey: keyof EventFormValues, nextValue: string) {
-    if (isSubmitting) {
+    if (isSubmitting || readOnlySet.has(fieldKey)) {
       return
+    }
+
+    if (fieldKey === 'startsAtLocal' && nextValue !== initialStartsAtLocal) {
+      setHasModifiedStartsAt(true)
     }
 
     setValues((prev) => ({
@@ -332,7 +381,16 @@ export default function EventForm({
       return
     }
 
-    const result = validateAndBuildPayload(values)
+    const preserveOriginalStartsAt =
+      originalStartsAt !== undefined &&
+      !hasModifiedStartsAt &&
+      values.startsAtLocal === initialStartsAtLocal
+
+    const result = validateAndBuildPayload(values, {
+      preserveOriginalStartsAt,
+      originalStartsAt,
+      preservedSeatsAvailable,
+    })
     setClientErrors(result.errors)
 
     if (result.payload === undefined) {
@@ -387,8 +445,15 @@ export default function EventForm({
             {EVENT_FIELDS.map((field, index) => {
               const inputId = `${formInstanceId}-${field.key}`
               const errorId = `${inputId}-error`
+              const hintId = `${inputId}-hint`
               const fieldError = mergedFieldErrors[field.key]
               const hasError = fieldError !== undefined
+              const isReadOnlyField = readOnlySet.has(field.key)
+              const hasReadOnlyHint = isReadOnlyField && field.readOnlyHint !== undefined
+
+              const describedBy = [hasError ? errorId : null, hasReadOnlyHint ? hintId : null]
+                .filter((id): id is string => id !== null)
+                .join(' ')
 
               return (
                 <div key={field.key} className={`min-w-0 ${field.colSpanClass ?? ''}`}>
@@ -408,14 +473,20 @@ export default function EventForm({
                     onChange={(changeEvent) =>
                       handleFieldChange(field.key, changeEvent.target.value)
                     }
-                    readOnly={isSubmitting}
+                    readOnly={isSubmitting || isReadOnlyField}
+                    aria-readonly={isReadOnlyField ? true : undefined}
                     placeholder={field.placeholder}
                     aria-invalid={hasError ? true : undefined}
-                    aria-describedby={hasError ? errorId : undefined}
+                    aria-describedby={describedBy.length > 0 ? describedBy : undefined}
                     className={`${INPUT_CLASS_NAME} ${
                       hasError ? 'border-rose-500/70' : 'border-stone-700'
                     }`}
                   />
+                  {hasReadOnlyHint && (
+                    <p id={hintId} className="mt-1.5 text-xs text-stone-400">
+                      {field.readOnlyHint}
+                    </p>
+                  )}
                   {hasError && (
                     <p id={errorId} className="mt-1.5 text-xs font-medium text-rose-300">
                       {fieldError}
@@ -457,4 +528,3 @@ export default function EventForm({
     </div>
   )
 }
-

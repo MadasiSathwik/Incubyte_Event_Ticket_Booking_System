@@ -5,7 +5,8 @@ import EventForm, {
   type EventFormValues,
   type EventSubmissionPayload,
 } from './EventForm'
-import { formatDecimalPrice, formatLocalDateTime } from './formatting'
+import { formatDecimalPrice, formatIsoToLocalDateTimeInput } from './formatting'
+import type { UpcomingEvent } from './UpcomingEventsDashboard'
 
 interface AdminPortalProps {
   accessToken: string
@@ -14,18 +15,19 @@ interface AdminPortalProps {
   onBackToEvents: () => void
 }
 
-interface CreatedEventConfirmation {
+type ActiveEventEditor =
+  | { mode: 'closed' }
+  | { mode: 'create'; sessionId: number }
+  | { mode: 'edit'; event: UpcomingEvent; sessionId: number }
+
+interface EventActionConfirmation {
+  kind: 'created' | 'updated'
   id: number | null
   eventCode: string
   name: string
-  venue: string
-  category: string
-  startsAt: string
-  ticketPrice: string
-  seatsAvailable: number
 }
 
-interface CreateEventApiResponse {
+interface EventMutationApiResponse {
   id?: unknown
   event_code?: unknown
   detail?: unknown
@@ -41,7 +43,7 @@ const API_FIELD_MAP: Record<string, { key: keyof EventFormValues; label: string 
   seats_available: { key: 'seatsAvailable', label: 'Available seats' },
 }
 
-function parseApiErrorDetail(payload: CreateEventApiResponse | null): {
+function parseApiErrorDetail(payload: EventMutationApiResponse | null): {
   summary: string | null
   fieldErrors: EventFormFieldErrors
 } {
@@ -101,27 +103,41 @@ function parseApiErrorDetail(payload: CreateEventApiResponse | null): {
   }
 }
 
+function buildEditInitialValues(event: UpcomingEvent): EventFormValues {
+  return {
+    eventCode: event.event_code,
+    name: event.name,
+    venue: event.venue,
+    category: event.category,
+    startsAtLocal: formatIsoToLocalDateTimeInput(event.starts_at),
+    ticketPrice: formatDecimalPrice(event.ticket_price),
+    seatsAvailable: String(event.seats_available),
+  }
+}
+
 export default function AdminPortal({
   accessToken,
   adminEmail,
   onUnauthorized,
   onBackToEvents,
 }: AdminPortalProps) {
-  const [isCreateFormOpen, setIsCreateFormOpen] = useState(false)
+  const [activeEditor, setActiveEditor] = useState<ActiveEventEditor>({ mode: 'closed' })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [serverFieldErrors, setServerFieldErrors] = useState<EventFormFieldErrors>({})
-  const [createdConfirmation, setCreatedConfirmation] =
-    useState<CreatedEventConfirmation | null>(null)
+  const [actionConfirmation, setActionConfirmation] =
+    useState<EventActionConfirmation | null>(null)
   const [eventListRefresh, setEventListRefresh] = useState<AdminEventRefreshRequest>({
     attempt: 0,
     silent: false,
   })
 
+  const editorSessionCounterRef = useRef(0)
   const submitInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
   const submitAbortRef = useRef<AbortController | null>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null)
   const confirmationRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -132,25 +148,59 @@ export default function AdminPortal({
     }
   }, [])
 
+  function triggerSilentListRefresh() {
+    setEventListRefresh((prev) => ({
+      attempt: prev.attempt + 1,
+      silent: true,
+    }))
+  }
+
   function handleOpenCreateForm() {
     if (submitInFlightRef.current) {
       return
     }
+    editorSessionCounterRef.current += 1
+    editTriggerRef.current = null
     setSubmitError(null)
     setServerFieldErrors({})
-    setCreatedConfirmation(null)
-    setIsCreateFormOpen(true)
+    setActionConfirmation(null)
+    setActiveEditor({ mode: 'create', sessionId: editorSessionCounterRef.current })
   }
 
-  function handleCancelCreateForm() {
+  function handleOpenEditForm(event: UpcomingEvent, triggerElement: HTMLButtonElement) {
     if (submitInFlightRef.current) {
       return
     }
-    setIsCreateFormOpen(false)
+    editorSessionCounterRef.current += 1
+    editTriggerRef.current = triggerElement
     setSubmitError(null)
     setServerFieldErrors({})
+    setActionConfirmation(null)
+    setActiveEditor({
+      mode: 'edit',
+      event,
+      sessionId: editorSessionCounterRef.current,
+    })
+  }
+
+  function handleCancelForm() {
+    if (submitInFlightRef.current) {
+      return
+    }
+    const previousMode = activeEditor.mode
+    const editTrigger = editTriggerRef.current
+    editTriggerRef.current = null
+
+    setActiveEditor({ mode: 'closed' })
+    setSubmitError(null)
+    setServerFieldErrors({})
+
     queueMicrotask(() => {
-      createButtonRef.current?.focus()
+      if (previousMode === 'edit' && editTrigger !== null && editTrigger.isConnected) {
+        editTrigger.focus()
+      } else {
+        createButtonRef.current?.focus()
+      }
     })
   }
 
@@ -167,10 +217,16 @@ export default function AdminPortal({
     }
   }
 
-  async function handleCreateSubmit(payload: EventSubmissionPayload) {
-    if (submitInFlightRef.current) {
+  async function handleFormSubmit(payload: EventSubmissionPayload) {
+    if (submitInFlightRef.current || activeEditor.mode === 'closed') {
       return
     }
+
+    const isEdit = activeEditor.mode === 'edit'
+    const targetEventId = isEdit ? activeEditor.event.id : null
+    const requestUrl = isEdit ? `/api/events/${targetEventId}` : '/api/events'
+    const method = isEdit ? 'PUT' : 'POST'
+    const actionNoun = isEdit ? 'update' : 'create'
 
     const controller = new AbortController()
     submitAbortRef.current = controller
@@ -180,8 +236,8 @@ export default function AdminPortal({
     setServerFieldErrors({})
 
     try {
-      const response = await fetch('/api/events', {
-        method: 'POST',
+      const response = await fetch(requestUrl, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
@@ -199,9 +255,9 @@ export default function AdminPortal({
         return
       }
 
-      let apiBody: CreateEventApiResponse | null = null
+      let apiBody: EventMutationApiResponse | null = null
       try {
-        apiBody = (await response.json()) as CreateEventApiResponse
+        apiBody = (await response.json()) as EventMutationApiResponse
       } catch {
         apiBody = null
       }
@@ -215,13 +271,36 @@ export default function AdminPortal({
       if (response.status === 403) {
         setSubmitError(
           parsedError.summary !== null
-            ? `${parsedError.summary}. Only administrators can create events.`
-            : 'Admin access required. Only administrators can create events.',
+            ? `${parsedError.summary}. Only administrators can ${actionNoun} events.`
+            : `Admin access required. Only administrators can ${actionNoun} events.`,
+        )
+        return
+      }
+
+      if (isEdit && response.status === 404) {
+        triggerSilentListRefresh()
+        setSubmitError(
+          parsedError.summary !== null
+            ? `${parsedError.summary}. The event list has been refreshed.`
+            : 'This event could no longer be found. The event list has been refreshed.',
         )
         return
       }
 
       if (response.status === 409) {
+        const isStaleSeatConflict =
+          isEdit && parsedError.summary !== null && /seat/i.test(parsedError.summary)
+        if (isStaleSeatConflict) {
+          triggerSilentListRefresh()
+          setServerFieldErrors({
+            seatsAvailable: 'Cancel and reopen Edit to use the refreshed seat count.',
+          })
+          setSubmitError(
+            `${parsedError.summary}. The event list has been refreshed — cancel and reopen Edit to save with the latest seat count.`,
+          )
+          return
+        }
+
         setServerFieldErrors({ eventCode: 'Use a unique event code.' })
         setSubmitError(
           parsedError.summary !== null
@@ -239,8 +318,9 @@ export default function AdminPortal({
         return
       }
 
-      if (response.status !== 201 && !response.ok) {
-        setSubmitError('Unable to create this event right now. Please try again.')
+      const expectedOk = isEdit ? response.ok : response.status === 201 || response.ok
+      if (!expectedOk) {
+        setSubmitError(`Unable to ${actionNoun} this event right now. Please try again.`)
         return
       }
 
@@ -248,25 +328,19 @@ export default function AdminPortal({
         typeof apiBody?.event_code === 'string' && apiBody.event_code.trim().length > 0
           ? apiBody.event_code
           : payload.event_code
-      const confirmedId = typeof apiBody?.id === 'number' ? apiBody.id : null
+      const confirmedId = typeof apiBody?.id === 'number' ? apiBody.id : targetEventId
 
-      setIsCreateFormOpen(false)
+      editTriggerRef.current = null
+      setActiveEditor({ mode: 'closed' })
       setSubmitError(null)
       setServerFieldErrors({})
-      setCreatedConfirmation({
+      setActionConfirmation({
+        kind: isEdit ? 'updated' : 'created',
         id: confirmedId,
         eventCode: confirmedCode,
         name: payload.name,
-        venue: payload.venue,
-        category: payload.category,
-        startsAt: payload.starts_at,
-        ticketPrice: payload.ticket_price,
-        seatsAvailable: payload.seats_available,
       })
-      setEventListRefresh((prev) => ({
-        attempt: prev.attempt + 1,
-        silent: true,
-      }))
+      triggerSilentListRefresh()
 
       queueMicrotask(() => {
         confirmationRef.current?.focus()
@@ -275,7 +349,9 @@ export default function AdminPortal({
       if (!isMountedRef.current || controller.signal.aborted) {
         return
       }
-      setSubmitError('Unable to reach the event management service. Check your connection and try again.')
+      setSubmitError(
+        'Unable to reach the event management service. Check your connection and try again.',
+      )
     } finally {
       if (submitAbortRef.current === controller) {
         submitAbortRef.current = null
@@ -306,12 +382,13 @@ export default function AdminPortal({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {!isCreateFormOpen && (
+          {activeEditor.mode !== 'create' && (
             <button
               ref={createButtonRef}
               type="button"
+              disabled={isSubmitting}
               onClick={handleOpenCreateForm}
-              className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090807]"
+              className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090807] disabled:cursor-not-allowed disabled:bg-amber-400/55"
             >
               Create event
             </button>
@@ -341,13 +418,12 @@ export default function AdminPortal({
             {adminEmail !== null && <span className="text-sm text-stone-300">{adminEmail}</span>}
           </div>
           <p className="text-sm leading-relaxed text-stone-300">
-            Create upcoming events with schedule details, ticket pricing, and initial seat
-            inventory.
+            Create upcoming events or update scheduled event details, venues, and pricing.
           </p>
         </div>
       </div>
 
-      {createdConfirmation !== null && (
+      {actionConfirmation !== null && (
         <div
           ref={confirmationRef}
           tabIndex={-1}
@@ -358,62 +434,32 @@ export default function AdminPortal({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-                Event Created
+                {actionConfirmation.kind === 'created' ? 'Event Created' : 'Event Updated'}
               </p>
-              <p className="mt-1 text-lg font-extrabold tracking-tight text-[#faf7f2]">
-                {createdConfirmation.name}
-              </p>
-              <p className="mt-1 text-sm text-stone-300">
-                {createdConfirmation.venue} ·{' '}
-                <span className="capitalize">{createdConfirmation.category}</span> ·{' '}
-                <time dateTime={createdConfirmation.startsAt}>
-                  {formatLocalDateTime(createdConfirmation.startsAt)}
-                </time>
+              <p className="mt-1 text-base font-bold tracking-tight text-[#faf7f2] sm:text-lg">
+                {actionConfirmation.kind === 'created'
+                  ? `Published "${actionConfirmation.name}" (${actionConfirmation.eventCode}) to the upcoming schedule.`
+                  : `Saved updates for "${actionConfirmation.name}" (${actionConfirmation.eventCode}).`}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 border-t border-dashed border-amber-400/30 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
-              <div>
+            {actionConfirmation.id !== null && (
+              <div className="shrink-0 border-t border-dashed border-amber-400/30 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
                 <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Event Code
+                  Event ID
                 </span>
                 <span className="font-mono font-bold text-amber-300">
-                  {createdConfirmation.eventCode}
+                  #{actionConfirmation.id}
                 </span>
               </div>
-              {createdConfirmation.id !== null && (
-                <div>
-                  <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                    Event ID
-                  </span>
-                  <span className="font-mono font-bold text-[#faf7f2]">
-                    #{createdConfirmation.id}
-                  </span>
-                </div>
-              )}
-              <div>
-                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Price
-                </span>
-                <span className="font-semibold text-[#faf7f2]">
-                  {formatDecimalPrice(createdConfirmation.ticketPrice)}
-                </span>
-              </div>
-              <div>
-                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Seats
-                </span>
-                <span className="font-semibold text-[#faf7f2]">
-                  {createdConfirmation.seatsAvailable}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       )}
 
-      {isCreateFormOpen && (
+      {activeEditor.mode === 'create' && (
         <EventForm
+          key={`create-${activeEditor.sessionId}`}
           eyebrow="Schedule Publication"
           title="Create new event"
           description="Enter the event details in your local time. Schedules are normalized to UTC before saving."
@@ -423,14 +469,38 @@ export default function AdminPortal({
           serverError={submitError}
           serverFieldErrors={serverFieldErrors}
           onClearServerError={handleClearServerError}
-          onSubmit={handleCreateSubmit}
-          onCancel={handleCancelCreateForm}
+          onSubmit={handleFormSubmit}
+          onCancel={handleCancelForm}
+        />
+      )}
+
+      {activeEditor.mode === 'edit' && (
+        <EventForm
+          key={`edit-${activeEditor.event.id}-${activeEditor.sessionId}`}
+          eyebrow={`Editing ${activeEditor.event.event_code}`}
+          title={`Edit ${activeEditor.event.name}`}
+          description="Update schedule, venue, category, or ticket price. Existing seat availability stays locked during edits."
+          submitLabel="Save changes"
+          submittingLabel="Saving changes…"
+          initialValues={buildEditInitialValues(activeEditor.event)}
+          readOnlyFields={['seatsAvailable']}
+          originalStartsAt={activeEditor.event.starts_at}
+          preservedSeatsAvailable={activeEditor.event.seats_available}
+          isSubmitting={isSubmitting}
+          serverError={submitError}
+          serverFieldErrors={serverFieldErrors}
+          onClearServerError={handleClearServerError}
+          onSubmit={handleFormSubmit}
+          onCancel={handleCancelForm}
         />
       )}
 
       <AdminEventList
         accessToken={accessToken}
         refreshRequest={eventListRefresh}
+        editingEventId={activeEditor.mode === 'edit' ? activeEditor.event.id : null}
+        isMutating={isSubmitting}
+        onEditEvent={handleOpenEditForm}
         onUnauthorized={onUnauthorized}
       />
     </section>

@@ -14,6 +14,9 @@ export interface AdminEventRefreshRequest {
 interface AdminEventListProps {
   accessToken: string
   refreshRequest: AdminEventRefreshRequest
+  editingEventId: number | null
+  isMutating: boolean
+  onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
   onUnauthorized: () => void
 }
 
@@ -50,73 +53,105 @@ function getSeatIndicator(seatsAvailable: number): SeatIndicatorStyle {
   }
 }
 
-function AdminEventCard({ event }: { event: UpcomingEvent }) {
+interface AdminEventCardProps {
+  event: UpcomingEvent
+  isEditing: boolean
+  isMutating: boolean
+  onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
+}
+
+function AdminEventCard({ event, isEditing, isMutating, onEditEvent }: AdminEventCardProps) {
   const seatIndicator = getSeatIndicator(event.seats_available)
 
   return (
-    <li className="event-card-reveal relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-amber-400/45 hover:shadow-[0_28px_72px_-24px_rgba(245,158,11,0.22)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-6">
+    <li
+      className={`event-card-reveal relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-amber-400/45 hover:shadow-[0_28px_72px_-24px_rgba(245,158,11,0.22)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-6 ${
+        isEditing ? 'border-amber-400/65' : 'border-amber-500/20'
+      }`}
+    >
       <div
         aria-hidden="true"
         className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-60"
       />
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-mono text-xs font-semibold tracking-[0.18em] text-amber-300 uppercase">
-              {event.event_code}
-            </p>
-            <h4 className="mt-1 text-xl font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-2xl">
-              {event.name}
-            </h4>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-mono text-xs font-semibold tracking-[0.18em] text-amber-300 uppercase">
+                {event.event_code}
+              </p>
+              <h4 className="mt-1 text-xl font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-2xl">
+                {event.name}
+              </h4>
+            </div>
+
+            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-amber-300 capitalize">
+              {event.category}
+            </span>
           </div>
 
-          <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-amber-300 capitalize">
-            {event.category}
-          </span>
+          <dl className="grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-4 text-sm sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Venue
+              </dt>
+              <dd className="mt-1 font-medium text-stone-100">{event.venue}</dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Starts
+              </dt>
+              <dd className="mt-1 font-medium text-stone-100">
+                <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Ticket price
+              </dt>
+              <dd className="mt-1 font-semibold text-amber-300">
+                {formatDecimalPrice(event.ticket_price)}
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                Available seats
+              </dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium text-stone-100">
+                <span>{formatAvailableSeats(event.seats_available)}</span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${seatIndicator.badgeClass}`}
+                >
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${seatIndicator.dotClass}`} />
+                  {seatIndicator.label}
+                </span>
+              </dd>
+            </div>
+          </dl>
         </div>
 
-        <dl className="grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-4 text-sm sm:grid-cols-2">
-          <div className="min-w-0">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Venue
-            </dt>
-            <dd className="mt-1 font-medium text-stone-100">{event.venue}</dd>
-          </div>
-
-          <div className="min-w-0">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Starts
-            </dt>
-            <dd className="mt-1 font-medium text-stone-100">
-              <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
-            </dd>
-          </div>
-
-          <div className="min-w-0">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Ticket price
-            </dt>
-            <dd className="mt-1 font-semibold text-amber-300">
-              {formatDecimalPrice(event.ticket_price)}
-            </dd>
-          </div>
-
-          <div className="min-w-0">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Available seats
-            </dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium text-stone-100">
-              <span>{formatAvailableSeats(event.seats_available)}</span>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${seatIndicator.badgeClass}`}
-              >
-                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${seatIndicator.dotClass}`} />
-                {seatIndicator.label}
-              </span>
-            </dd>
-          </div>
-        </dl>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-500/15 pt-4">
+          <span className="text-xs font-medium text-stone-400">
+            {isEditing ? 'Currently editing' : 'Schedule & pricing'}
+          </span>
+          <button
+            type="button"
+            disabled={isMutating}
+            aria-pressed={isEditing}
+            onClick={(clickEvent) => onEditEvent(event, clickEvent.currentTarget)}
+            className={`inline-flex items-center justify-center rounded-lg px-4 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60 ${
+              isEditing
+                ? 'bg-amber-400 text-[#090807]'
+                : 'border border-amber-500/40 bg-transparent text-amber-200 hover:border-amber-400 hover:bg-amber-400/10'
+            }`}
+          >
+            Edit
+          </button>
+        </div>
       </div>
     </li>
   )
@@ -125,6 +160,9 @@ function AdminEventCard({ event }: { event: UpcomingEvent }) {
 export default function AdminEventList({
   accessToken,
   refreshRequest,
+  editingEventId,
+  isMutating,
+  onEditEvent,
   onUnauthorized,
 }: AdminEventListProps) {
   const [state, setState] = useState<AdminEventsLoadState>({ status: 'loading' })
@@ -308,7 +346,13 @@ export default function AdminEventList({
       {state.status === 'loaded' && state.events.length > 0 && (
         <ul className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
           {state.events.map((event) => (
-            <AdminEventCard key={event.id} event={event} />
+            <AdminEventCard
+              key={event.id}
+              event={event}
+              isEditing={editingEventId === event.id}
+              isMutating={isMutating}
+              onEditEvent={onEditEvent}
+            />
           ))}
         </ul>
       )}
