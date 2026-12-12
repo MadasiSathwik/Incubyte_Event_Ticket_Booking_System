@@ -140,6 +140,7 @@ export default function App() {
   const [registerEmail, setRegisterEmail] = useState('')
   const [registerPassword, setRegisterPassword] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isSigningOut, setIsSigningOut] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null)
   const [registerError, setRegisterError] = useState<string | null>(null)
@@ -150,7 +151,17 @@ export default function App() {
   const [customerView, setCustomerView] = useState<CustomerView>('events')
   const [adminView, setAdminView] = useState<AdminView>('events')
   const submitInFlightRef = useRef(false)
+  const signOutInFlightRef = useRef(false)
+  const isMountedRef = useRef(true)
   const profileRequestIdRef = useRef(0)
+  const sessionEpochRef = useRef(0)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   function openCreateAccount() {
     if (submitInFlightRef.current) {
@@ -225,6 +236,7 @@ export default function App() {
         return
       }
 
+      sessionEpochRef.current += 1
       setProfileState({ status: 'loading' })
       setProfileAttempt(0)
       setCustomerView('events')
@@ -298,29 +310,68 @@ export default function App() {
     }
   }
 
-  const clearSession = useCallback((reason?: string) => {
-    profileRequestIdRef.current += 1
-    setAccessToken(null)
-    setSignedInEmail(null)
-    setProfileState({ status: 'idle' })
-    setProfileAttempt(0)
-    setCustomerView('events')
-    setAdminView('events')
-    setPassword('')
-    setRegisterPassword('')
-    setErrorMessage(reason ?? null)
-    setNoticeMessage(null)
-    setRegisterError(null)
-    setMode('signIn')
-  }, [])
+  const clearSession = useCallback(
+    (options?: { error?: string; notice?: string }) => {
+      sessionEpochRef.current += 1
+      profileRequestIdRef.current += 1
+      setAccessToken(null)
+      setSignedInEmail(null)
+      setProfileState({ status: 'idle' })
+      setProfileAttempt(0)
+      setCustomerView('events')
+      setAdminView('events')
+      setPassword('')
+      setRegisterPassword('')
+      setErrorMessage(options?.error ?? null)
+      setNoticeMessage(options?.notice ?? null)
+      setRegisterError(null)
+      setMode('signIn')
+    },
+    [],
+  )
 
   const handleUnauthorized = useCallback(() => {
-    clearSession('Your session expired. Please sign in again.')
+    clearSession({ error: 'Your session expired. Please sign in again.' })
   }, [clearSession])
 
-  const handleSignOut = useCallback(() => {
-    clearSession()
-  }, [clearSession])
+  const handleSignOut = useCallback(async () => {
+    if (signOutInFlightRef.current || accessToken === null) {
+      return
+    }
+
+    const logoutEpoch = sessionEpochRef.current
+    const tokenToRevoke = accessToken
+    signOutInFlightRef.current = true
+    setIsSigningOut(true)
+
+    let logoutWarning: string | undefined
+
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenToRevoke}`,
+        },
+      })
+
+      if (response.status !== 204 && response.status !== 401 && !response.ok) {
+        logoutWarning = 'Signed out locally, but server-side logout could not be confirmed.'
+      }
+    } catch {
+      logoutWarning = 'Signed out locally, but server-side logout could not be confirmed.'
+    } finally {
+      signOutInFlightRef.current = false
+      if (isMountedRef.current) {
+        setIsSigningOut(false)
+      }
+    }
+
+    if (!isMountedRef.current || sessionEpochRef.current !== logoutEpoch) {
+      return
+    }
+
+    clearSession(logoutWarning !== undefined ? { error: logoutWarning } : undefined)
+  }, [accessToken, clearSession])
 
   function handleRetryProfile() {
     setProfileAttempt((prev) => prev + 1)
@@ -480,10 +531,13 @@ export default function App() {
               )}
               <button
                 type="button"
-                onClick={handleSignOut}
-                className="rounded-lg border border-stone-700 bg-transparent px-3.5 py-1.5 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+                disabled={isSigningOut}
+                onClick={() => {
+                  void handleSignOut()
+                }}
+                className="rounded-lg border border-stone-700 bg-transparent px-3.5 py-1.5 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Sign out
+                {isSigningOut ? 'Signing out…' : 'Sign out'}
               </button>
             </nav>
           </div>
@@ -504,17 +558,21 @@ export default function App() {
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
+                  disabled={isSigningOut}
                   onClick={handleRetryProfile}
-                  className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+                  className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:bg-amber-400/55"
                 >
                   Retry
                 </button>
                 <button
                   type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+                  disabled={isSigningOut}
+                  onClick={() => {
+                    void handleSignOut()
+                  }}
+                  className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Sign out
+                  {isSigningOut ? 'Signing out…' : 'Sign out'}
                 </button>
               </div>
             </section>
