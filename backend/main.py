@@ -32,6 +32,7 @@ SQLITE_MAX_INTEGER = 2**63 - 1
 TicketPrice = Annotated[Decimal, Field(ge=0, le=Decimal(SQLITE_MAX_INTEGER) / 100, decimal_places=2)]
 INVALID_EMAIL_MESSAGE = "Enter a valid email address."
 BLANK_PASSWORD_MESSAGE = "Enter a password with at least one non-whitespace character."
+AUTH_NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _price_in_minor_units(price: Decimal) -> int:
@@ -187,25 +188,27 @@ def _authentication_required() -> HTTPException:
     )
 
 
-def require_session_email(
+def _require_session_token_hash(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> str:
-    unauthorized = _authentication_required()
     if credentials is None:
-        raise unauthorized
+        raise _authentication_required()
 
     token = credentials.credentials.strip(" ")
     if re.fullmatch(r"[A-Za-z0-9._~+/\-]+=*", token) is None:
+        raise _authentication_required()
+
+    return _token_hash(token)
+
+
+def _require_active_session_email(connection: sqlite3.Connection, token_hash: str) -> str:
+    unauthorized = _authentication_required()
+    if not _table_exists(connection, "sessions"):
         raise unauthorized
 
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
-        if not _table_exists(connection, "sessions"):
-            raise unauthorized
-
-        session = connection.execute(
-            "SELECT email, expires_at FROM sessions WHERE token_hash = ?", (_token_hash(token),)
-        ).fetchone()
+    session = connection.execute(
+        "SELECT email, expires_at FROM sessions WHERE token_hash = ?", (token_hash,)
+    ).fetchone()
 
     if session is None:
         raise unauthorized
@@ -219,6 +222,12 @@ def require_session_email(
         raise unauthorized
 
     return email
+
+
+def require_session_email(token_hash: Annotated[str, Depends(_require_session_token_hash)]) -> str:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection:
+        return _require_active_session_email(connection, token_hash)
 
 
 def require_admin(email: Annotated[str, Depends(require_session_email)]) -> str:
@@ -287,7 +296,7 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
 
 
 @app.post("/api/auth/login")
-def login(credentials: LoginRequest) -> dict[str, str]:
+def login(credentials: LoginRequest, response: Response) -> dict[str, str]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection, connection:
         user = None
@@ -298,7 +307,9 @@ def login(credentials: LoginRequest) -> dict[str, str]:
 
         if user is None or not _password_matches(credentials.password, user[0]):
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password",
+                headers=AUTH_NO_STORE,
             )
 
         access_token = token_urlsafe(32)
@@ -316,12 +327,25 @@ def login(credentials: LoginRequest) -> dict[str, str]:
             (token_hash, credentials.email, expires_at),
         )
 
+    response.headers.update(AUTH_NO_STORE)
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.post("/api/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(token_hash: Annotated[str, Depends(_require_session_token_hash)]) -> Response:
+    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        _require_active_session_email(connection, token_hash)
+        connection.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.exception_handler(RequestValidationError)
 async def handle_request_validation_error(request: Request, error: RequestValidationError) -> Response:
-    if request.scope.get("endpoint") not in (register, login):
+    endpoint = request.scope.get("endpoint")
+    if endpoint not in (register, login):
         return await request_validation_exception_handler(request, error)
 
     error_locations = {tuple(issue["loc"]) for issue in error.errors()}
@@ -343,15 +367,22 @@ async def handle_request_validation_error(request: Request, error: RequestValida
             }
         ]
 
-    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": details})
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": details},
+        headers=AUTH_NO_STORE if endpoint is login else None,
+    )
 
 
 @app.get("/api/auth/me")
-def get_current_user(email: Annotated[str, Depends(require_session_email)]) -> dict[str, str]:
+def get_current_user(
+    response: Response, email: Annotated[str, Depends(require_session_email)]
+) -> dict[str, str]:
     role = _get_user_role(email)
     if role is None:
         raise _authentication_required()
 
+    response.headers.update(AUTH_NO_STORE)
     return {"email": email, "role": role}
 
 
