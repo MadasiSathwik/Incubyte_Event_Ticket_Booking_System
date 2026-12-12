@@ -26,6 +26,9 @@ from pydantic import (
     field_validator,
 )
 
+from backend.event_schema import event_write_transaction
+
+
 app = FastAPI()
 bearer_scheme = HTTPBearer(auto_error=False)
 SQLITE_MAX_INTEGER = 2**63 - 1
@@ -498,19 +501,7 @@ def create_event(
     event: EventCreateRequest, _email: Annotated[str, Depends(require_admin)]
 ) -> dict[str, int | str]:
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS events (
-                id INTEGER PRIMARY KEY,
-                event_code TEXT NOT NULL UNIQUE,
-                name TEXT NOT NULL,
-                venue TEXT NOT NULL,
-                category TEXT NOT NULL,
-                starts_at TEXT NOT NULL,
-                ticket_price_minor_units INTEGER NOT NULL,
-                seats_available INTEGER NOT NULL
-            )"""
-        )
+    with event_write_transaction(database_path, create_if_missing=True) as connection:
         created_event = connection.execute(
             """INSERT INTO events (
                 event_code, name, venue, category, starts_at, ticket_price_minor_units, seats_available
@@ -593,8 +584,7 @@ def delete_event(event_id: int, _email: Annotated[str, Depends(require_admin)]) 
         raise event_not_found
 
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with event_write_transaction(database_path) as connection:
         if not _table_exists(connection, "events"):
             raise event_not_found
 
