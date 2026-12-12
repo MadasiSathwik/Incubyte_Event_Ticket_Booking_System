@@ -738,6 +738,10 @@ function mockRoleSessionFetch(options: {
     ticket_price: string
     seats_available: number
   }>
+  createEventResponse?: {
+    id: number
+    event_code: string
+  }
 }) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
@@ -767,6 +771,13 @@ function mockRoleSessionFetch(options: {
     if (requestUrl === '/api/events' && method === 'GET') {
       return new Response(JSON.stringify(options.events), {
         status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events' && method === 'POST' && options.createEventResponse) {
+      return new Response(JSON.stringify(options.createEventResponse), {
+        status: 201,
         headers: { 'Content-Type': 'application/json' },
       })
     }
@@ -879,6 +890,117 @@ test('regular user loads dashboard without Admin Portal button after /api/auth/m
 
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(screen.queryByRole('button', { name: /^admin portal$/i })).toBeNull()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('admin creates an upcoming event from the Admin Portal and sees confirmation', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-create-event-token'
+  const futureDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
+  const localDateTime = `${futureDate.getFullYear()}-${String(futureDate.getMonth() + 1).padStart(2, '0')}-${String(futureDate.getDate()).padStart(2, '0')}T19:30`
+  const existingEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 5,
+  }
+
+  const fetchMock = mockRoleSessionFetch({
+    accessToken,
+    email,
+    role: 'admin',
+    events: [existingEvent],
+    createEventResponse: {
+      id: 99,
+      event_code: 'EVT-INDIE-99',
+    },
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
+    fireEvent.click(adminPortalButton)
+
+    await screen.findByRole('heading', { name: /^event management$/i })
+
+    fireEvent.click(screen.getByRole('button', { name: /^create event$/i }))
+
+    const eventCodeInput = await screen.findByLabelText(/^event code$/i)
+    const createForm = eventCodeInput.closest('form')
+    expect(createForm).not.toBeNull()
+    if (!createForm) {
+      throw new Error('Expected Create event fields to be inside a form')
+    }
+    const formScope = within(createForm)
+
+    fireEvent.change(eventCodeInput, { target: { value: 'EVT-INDIE-99' } })
+    fireEvent.change(formScope.getByLabelText(/^event name$/i), {
+      target: { value: 'Deccan Indie Live' },
+    })
+    fireEvent.change(formScope.getByLabelText(/^venue$/i), {
+      target: { value: 'Shilpakala Vedika' },
+    })
+    fireEvent.change(formScope.getByLabelText(/^category$/i), { target: { value: 'concert' } })
+    fireEvent.change(formScope.getByLabelText(/^start date and time$/i), {
+      target: { value: localDateTime },
+    })
+    fireEvent.change(formScope.getByLabelText(/^ticket price$/i), {
+      target: { value: '499.50' },
+    })
+    fireEvent.change(formScope.getByLabelText(/^available seats$/i), { target: { value: '120' } })
+    fireEvent.click(
+      formScope.getByRole('button', { name: /^create event$|^save event$|^submit$/i }),
+    )
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/events', 'POST')).toHaveLength(1)
+    })
+
+    const [, createOptions] = findRequestCalls(fetchMock, '/api/events', 'POST')[0]
+    expect(new Headers(createOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+    expect(new Headers(createOptions?.headers).get('content-type')).toMatch(/application\/json/i)
+
+    const rawBody = createOptions?.body
+    expect(typeof rawBody).toBe('string')
+    const parsedBody: {
+      event_code?: unknown
+      name?: unknown
+      venue?: unknown
+      category?: unknown
+      starts_at?: unknown
+      ticket_price?: unknown
+      seats_available?: unknown
+    } = JSON.parse(typeof rawBody === 'string' ? rawBody : '{}')
+
+    expect(parsedBody.event_code).toBe('EVT-INDIE-99')
+    expect(parsedBody.name).toBe('Deccan Indie Live')
+    expect(parsedBody.venue).toBe('Shilpakala Vedika')
+    expect(parsedBody.category).toBe('concert')
+    expect(typeof parsedBody.starts_at).toBe('string')
+    expect(String(parsedBody.starts_at)).toMatch(/(?:Z|[+-]\d{2}:\d{2})$/)
+    expect(new Date(String(parsedBody.starts_at)).getTime()).toBe(
+      new Date(localDateTime).getTime(),
+    )
+    expect(Number(parsedBody.ticket_price)).toBe(499.5)
+    expect(typeof parsedBody.seats_available).toBe('number')
+    expect(Number.isInteger(parsedBody.seats_available)).toBe(true)
+    expect(parsedBody.seats_available).toBe(120)
+
+    const confirmation = await screen.findByRole('status')
+    expect(confirmation.textContent).toMatch(/created|event/i)
+    expect(confirmation.textContent).toMatch(/EVT-INDIE-99|Deccan Indie Live/i)
   } finally {
     fetchMock.mockRestore()
   }
