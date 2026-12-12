@@ -576,7 +576,11 @@ test('signed-in customer opens My Bookings and views confirmed booking details',
     expect(new Headers(bookingsOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
 
     const bookingsHeading = await screen.findByRole('heading', { name: /my bookings/i })
-    const bookingsRegion = bookingsHeading.closest('section, main') ?? document.body
+    const bookingsRegion = bookingsHeading.closest<HTMLElement>('section, main')
+    expect(bookingsRegion).not.toBeNull()
+    if (!bookingsRegion) {
+      throw new Error('Expected My Bookings heading to be inside a section or main container')
+    }
 
     await within(bookingsRegion).findByText(/(?:^|\b|#)73\b/)
     expect(

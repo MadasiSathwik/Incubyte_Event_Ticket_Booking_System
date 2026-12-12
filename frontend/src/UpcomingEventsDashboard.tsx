@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { formatDecimalPrice, formatLocalDateTime } from './formatting'
 
 export interface UpcomingEvent {
   id: number
@@ -180,36 +181,6 @@ function buildEventsUrl(filters: EventSearchFilters): string {
   return query.length > 0 ? `/api/events/search?${query}` : '/api/events'
 }
 
-function formatEventStart(startsAt: string): string {
-  const parsed = new Date(startsAt)
-  if (Number.isNaN(parsed.getTime())) {
-    return startsAt
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(parsed)
-}
-
-function formatTicketPrice(ticketPrice: string | number): string {
-  if (typeof ticketPrice === 'string') {
-    const trimmed = ticketPrice.trim()
-    if (/^\d+\.\d{2}$/.test(trimmed)) {
-      return trimmed
-    }
-    const parsed = Number(trimmed)
-    return Number.isFinite(parsed) ? parsed.toFixed(2) : trimmed
-  }
-
-  return Number.isFinite(ticketPrice) ? ticketPrice.toFixed(2) : String(ticketPrice)
-}
-
 function formatAvailableSeats(seatsAvailable: number): string {
   return `${seatsAvailable} ${seatsAvailable === 1 ? 'seat' : 'seats'} available`
 }
@@ -308,7 +279,7 @@ function EventCard({
                 Starts
               </dt>
               <dd className="mt-1 font-medium text-stone-100">
-                <time dateTime={event.starts_at}>{formatEventStart(event.starts_at)}</time>
+                <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
               </dd>
             </div>
 
@@ -317,7 +288,7 @@ function EventCard({
                 Ticket price
               </dt>
               <dd className="mt-1 font-semibold text-amber-300">
-                {formatTicketPrice(event.ticket_price)}
+                {formatDecimalPrice(event.ticket_price)}
               </dd>
             </div>
 

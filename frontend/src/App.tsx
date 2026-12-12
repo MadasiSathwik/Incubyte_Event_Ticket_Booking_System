@@ -1,7 +1,9 @@
 import { type FormEvent, useCallback, useRef, useState } from 'react'
+import MyBookings from './MyBookings'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
 
 type AuthMode = 'signIn' | 'register'
+type SignedInView = 'events' | 'bookings'
 
 interface LoginSuccessResponse {
   access_token?: unknown
@@ -117,6 +119,7 @@ export default function App() {
   const [registerError, setRegisterError] = useState<string | null>(null)
   const [accessToken, setAccessToken] = useState<string | null>(null)
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null)
+  const [signedInView, setSignedInView] = useState<SignedInView>('events')
   const submitInFlightRef = useRef(false)
 
   function openCreateAccount() {
@@ -264,6 +267,7 @@ export default function App() {
   const clearSession = useCallback((reason?: string) => {
     setAccessToken(null)
     setSignedInEmail(null)
+    setSignedInView('events')
     setPassword('')
     setRegisterPassword('')
     setErrorMessage(reason ?? null)
@@ -280,6 +284,13 @@ export default function App() {
     clearSession()
   }, [clearSession])
 
+  const navButtonClass = (isActive: boolean) =>
+    `rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09] ${
+      isActive
+        ? 'bg-amber-400 text-[#090807]'
+        : 'border border-amber-500/35 bg-transparent text-amber-200 hover:border-amber-400 hover:bg-amber-400/10'
+    }`
+
   if (accessToken !== null) {
     return (
       <div className="min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
@@ -294,26 +305,50 @@ export default function App() {
               </h1>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <nav aria-label="Account navigation" className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                aria-pressed={signedInView === 'events'}
+                onClick={() => setSignedInView('events')}
+                className={navButtonClass(signedInView === 'events')}
+              >
+                Upcoming events
+              </button>
+              <button
+                type="button"
+                aria-pressed={signedInView === 'bookings'}
+                onClick={() => setSignedInView('bookings')}
+                className={navButtonClass(signedInView === 'bookings')}
+              >
+                My Bookings
+              </button>
               {signedInEmail !== null && (
                 <span className="text-sm text-stone-300">{signedInEmail}</span>
               )}
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="rounded-lg border border-amber-500/35 bg-transparent px-3.5 py-1.5 text-xs font-semibold tracking-wide text-amber-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+                className="rounded-lg border border-stone-700 bg-transparent px-3.5 py-1.5 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
               >
                 Sign out
               </button>
-            </div>
+            </nav>
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-10 lg:py-12">
-          <UpcomingEventsDashboard
-            accessToken={accessToken}
-            onUnauthorized={handleUnauthorized}
-          />
+          {signedInView === 'events' ? (
+            <UpcomingEventsDashboard
+              accessToken={accessToken}
+              onUnauthorized={handleUnauthorized}
+            />
+          ) : (
+            <MyBookings
+              accessToken={accessToken}
+              onUnauthorized={handleUnauthorized}
+              onBackToEvents={() => setSignedInView('events')}
+            />
+          )}
         </main>
       </div>
     )

@@ -90,7 +90,8 @@
   animation: dashboard-card-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.ticket-stub-reveal {
+.ticket-stub-reveal,
+.booking-ticket-reveal {
   animation: ticket-stub-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -109,7 +110,8 @@
   .poster-title-reveal,
   .dashboard-reveal,
   .event-card-reveal,
-  .ticket-stub-reveal {
+  .ticket-stub-reveal,
+  .booking-ticket-reveal {
     animation: none;
     opacity: 1;
     clip-path: none;
