@@ -1461,3 +1461,139 @@ test('admin adds seats to an existing upcoming event from the Admin Portal and s
     fetchMock.mockRestore()
   }
 })
+
+test('admin deletes an existing upcoming event from the Admin Portal after confirmation dialog', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-delete-event-token'
+  const nextYear = new Date().getUTCFullYear() + 1
+
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: `${nextYear}-06-18T14:00:00Z`,
+    ticket_price: '249.50',
+    seats_available: 10,
+  }
+  const techEvent = {
+    id: 88,
+    event_code: 'EVT-TECH-88',
+    name: 'Tech Meetup',
+    venue: 'Innovation Hub',
+    category: 'conference',
+    starts_at: `${nextYear}-08-22T15:00:00Z`,
+    ticket_price: '99.00',
+    seats_available: 85,
+  }
+  let currentEvents = [jazzEvent, techEvent]
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'admin' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify(currentEvents), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    if (requestUrl === '/api/events/42' && method === 'DELETE') {
+      currentEvents = currentEvents.filter((event) => event.id !== 42)
+      return new Response(null, { status: 204 })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
+    fireEvent.click(adminPortalButton)
+
+    const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+
+    const adminSection = managementHeading.closest<HTMLElement>('section, main')
+    expect(adminSection).not.toBeNull()
+    if (!adminSection) {
+      throw new Error('Expected Event management heading to be inside a section or main container')
+    }
+    const adminScope = within(adminSection)
+
+    const jazzName = await adminScope.findByText('Hyderabad Jazz Night')
+    await adminScope.findByText('Tech Meetup')
+    const jazzContainer = jazzName.closest<HTMLElement>('li, article, tr') ?? adminSection
+
+    fireEvent.click(within(jazzContainer).getByRole('button', { name: /^delete$/i }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toMatch(/Hyderabad Jazz Night/)
+    expect(within(dialog).getByRole('button', { name: /^cancel$/i })).toBeTruthy()
+    const confirmButton = within(dialog).getByRole('button', { name: /^confirm deletion$/i })
+    expect(confirmButton).toBeTruthy()
+    expect(findRequestCalls(fetchMock, '/api/events/42', 'DELETE')).toHaveLength(0)
+
+    fireEvent.click(confirmButton)
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/events/42', 'DELETE')).toHaveLength(1)
+    })
+
+    const [, deleteOptions] = findRequestCalls(fetchMock, '/api/events/42', 'DELETE')[0]
+    expect(new Headers(deleteOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    const remainingTechName = await adminScope.findByText('Tech Meetup')
+    const eventListContainer = remainingTechName.closest<HTMLElement>('ul, ol, tbody')
+    expect(eventListContainer).not.toBeNull()
+    if (!eventListContainer) {
+      throw new Error('Expected Tech Meetup to remain inside an event list container')
+    }
+
+    await waitFor(() => {
+      expect(within(eventListContainer).queryByText('Hyderabad Jazz Night')).toBeNull()
+      expect(within(eventListContainer).queryByText('EVT-HYD-42')).toBeNull()
+    })
+    expect(within(eventListContainer).getByText('Tech Meetup')).toBeTruthy()
+    expect(within(eventListContainer).getByText('EVT-TECH-88')).toBeTruthy()
+
+    const confirmation = await adminScope.findByRole('status')
+    expect(confirmation.textContent).toMatch(/deleted|removed|event/i)
+    expect(confirmation.textContent).toMatch(/EVT-HYD-42|Hyderabad Jazz Night/i)
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
