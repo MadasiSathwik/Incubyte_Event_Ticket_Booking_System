@@ -723,3 +723,163 @@ test('signed-in customer cancels a confirmed booking after confirmation dialog',
     fetchMock.mockRestore()
   }
 })
+
+function mockRoleSessionFetch(options: {
+  accessToken: string
+  email: string
+  role: 'admin' | 'user'
+  events: Array<{
+    id: number
+    event_code: string
+    name: string
+    venue: string
+    category: string
+    starts_at: string
+    ticket_price: string
+    seats_available: number
+  }>
+}) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: options.accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(
+        JSON.stringify({ email: options.email, role: options.role }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify(options.events), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+}
+
+function findRequestCalls(
+  fetchMock: ReturnType<typeof mockRoleSessionFetch>,
+  targetUrl: string,
+  targetMethod: string,
+) {
+  return fetchMock.mock.calls.filter(([url, options]) => {
+    const requestUrl =
+      typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
+    return (
+      requestUrl === targetUrl &&
+      (options?.method ?? 'GET').toUpperCase() === targetMethod.toUpperCase()
+    )
+  })
+}
+
+test('admin user sees Admin Portal button after sign-in and opens Event management', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-admin-bearer-token'
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 5,
+  }
+
+  const fetchMock = mockRoleSessionFetch({
+    accessToken,
+    email,
+    role: 'admin',
+    events: [jazzEvent],
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await screen.findByRole('heading', { name: /^upcoming events$/i })
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/auth/me', 'GET')).toHaveLength(1)
+    })
+    const [, profileOptions] = findRequestCalls(fetchMock, '/api/auth/me', 'GET')[0]
+    expect(new Headers(profileOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+
+    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
+    fireEvent.click(adminPortalButton)
+
+    expect(await screen.findByRole('heading', { name: /^event management$/i })).toBeTruthy()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('regular user loads dashboard without Admin Portal button after /api/auth/me completes', async () => {
+  const email = 'attendee@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-regular-user-bearer-token'
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 5,
+  }
+
+  const fetchMock = mockRoleSessionFetch({
+    accessToken,
+    email,
+    role: 'user',
+    events: [jazzEvent],
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await screen.findByRole('heading', { name: /^upcoming events$/i })
+    await screen.findByText('Hyderabad Jazz Night')
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/auth/me', 'GET')).toHaveLength(1)
+    })
+    const [, profileOptions] = findRequestCalls(fetchMock, '/api/auth/me', 'GET')[0]
+    expect(new Headers(profileOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByRole('button', { name: /^admin portal$/i })).toBeNull()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
