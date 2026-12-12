@@ -121,6 +121,13 @@ test('signed-in customer reaches the Upcoming events dashboard loaded with the b
       )
     }
 
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'user' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
     if (requestUrl === '/api/events' && method === 'GET') {
       return new Response(JSON.stringify([upcomingEvent]), {
         status: 200,
@@ -208,6 +215,13 @@ test('signed-in customer searches upcoming events by name from the dashboard', a
           headers: { 'Content-Type': 'application/json' },
         },
       )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'user' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }
 
     if (requestUrl === '/api/events' && method === 'GET') {
@@ -312,6 +326,13 @@ test('signed-in customer filters upcoming events using all combined search filte
           headers: { 'Content-Type': 'application/json' },
         },
       )
+    }
+
+    if (pathname === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'user' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }
 
     if (requestUrl === '/api/events' && method === 'GET') {
@@ -426,6 +447,13 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
       )
     }
 
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'user' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
     if (requestUrl === '/api/events' && method === 'GET') {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
@@ -527,6 +555,13 @@ test('signed-in customer opens My Bookings and views confirmed booking details',
       )
     }
 
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'user' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
     if (requestUrl === '/api/events' && method === 'GET') {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
@@ -622,6 +657,13 @@ test('signed-in customer cancels a confirmed booking after confirmation dialog',
           headers: { 'Content-Type': 'application/json' },
         },
       )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({ email, role: 'user' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }
 
     if (requestUrl === '/api/events' && method === 'GET') {
@@ -742,6 +784,14 @@ function mockRoleSessionFetch(options: {
     id: number
     event_code: string
   }
+  bookings?: Array<{
+    id: number
+    event_id: number
+    tickets: number
+    total_price: string
+    booked_at: string
+    status: string
+  }>
 }) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
@@ -782,6 +832,13 @@ function mockRoleSessionFetch(options: {
       })
     }
 
+    if (requestUrl === '/api/bookings/me' && method === 'GET') {
+      return new Response(JSON.stringify(options.bookings ?? []), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
     return new Response(JSON.stringify({ detail: 'Not found' }), {
       status: 404,
       headers: { 'Content-Type': 'application/json' },
@@ -804,7 +861,7 @@ function findRequestCalls(
   })
 }
 
-test('admin user sees Admin Portal button after sign-in and opens Event management', async () => {
+test('admin lands directly on Event management without Upcoming events or booking controls', async () => {
   const email = 'admin@example.com'
   const password = 'correct-horse-battery-staple'
   const accessToken = 'fictional-admin-bearer-token'
@@ -833,7 +890,8 @@ test('admin user sees Admin Portal button after sign-in and opens Event manageme
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    await screen.findByRole('heading', { name: /^upcoming events$/i })
+    expect(await screen.findByRole('heading', { name: /^event management$/i })).toBeTruthy()
+    await screen.findByText('Hyderabad Jazz Night')
 
     await waitFor(() => {
       expect(findRequestCalls(fetchMock, '/api/auth/me', 'GET')).toHaveLength(1)
@@ -841,16 +899,20 @@ test('admin user sees Admin Portal button after sign-in and opens Event manageme
     const [, profileOptions] = findRequestCalls(fetchMock, '/api/auth/me', 'GET')[0]
     expect(new Headers(profileOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
 
-    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
-    fireEvent.click(adminPortalButton)
-
-    expect(await screen.findByRole('heading', { name: /^event management$/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^admin portal$/i })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^upcoming events$/i })).toBeNull()
+    expect(screen.queryByRole('link', { name: /^upcoming events$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^my bookings$/i })).toBeNull()
+    expect(screen.queryByRole('link', { name: /^my bookings$/i })).toBeNull()
+    expect(screen.queryByLabelText(/^tickets$/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /^book$/i })).toBeNull()
   } finally {
     fetchMock.mockRestore()
   }
 })
 
-test('regular user loads dashboard without Admin Portal button after /api/auth/me completes', async () => {
+test('regular customer lands on Upcoming events and opens My Bookings without admin management controls', async () => {
   const email = 'attendee@example.com'
   const password = 'correct-horse-battery-staple'
   const accessToken = 'fictional-regular-user-bearer-token'
@@ -870,6 +932,7 @@ test('regular user loads dashboard without Admin Portal button after /api/auth/m
     email,
     role: 'user',
     events: [jazzEvent],
+    bookings: [],
   })
 
   try {
@@ -890,6 +953,17 @@ test('regular user loads dashboard without Admin Portal button after /api/auth/m
 
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(screen.queryByRole('button', { name: /^admin portal$/i })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /^event management$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^create event$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^edit$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^add seats$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^delete$/i })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /^my bookings$/i }))
+    await screen.findByRole('heading', { name: /my bookings/i })
+
+    expect(screen.queryByRole('heading', { name: /^event management$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^create event$/i })).toBeNull()
   } finally {
     fetchMock.mockRestore()
   }
@@ -929,9 +1003,6 @@ test('admin creates an upcoming event from the Admin Portal and sees confirmatio
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
-
-    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
-    fireEvent.click(adminPortalButton)
 
     await screen.findByRole('heading', { name: /^event management$/i })
 
@@ -1068,9 +1139,6 @@ test('admin views existing upcoming events and details inside the Admin Portal',
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
-    fireEvent.click(adminPortalButton)
-
     const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
     expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
 
@@ -1205,9 +1273,6 @@ test('admin edits an existing upcoming event from the Admin Portal and sees upda
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
-
-    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
-    fireEvent.click(adminPortalButton)
 
     const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
     expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
@@ -1388,9 +1453,6 @@ test('admin adds seats to an existing upcoming event from the Admin Portal and s
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
-    fireEvent.click(adminPortalButton)
-
     const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
     expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
 
@@ -1537,9 +1599,6 @@ test('admin deletes an existing upcoming event from the Admin Portal after confi
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    const adminPortalButton = await screen.findByRole('button', { name: /^admin portal$/i })
-    fireEvent.click(adminPortalButton)
-
     const managementHeading = await screen.findByRole('heading', { name: /^event management$/i })
     expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
 
@@ -1594,6 +1653,98 @@ test('admin deletes an existing upcoming event from the Admin Portal after confi
     expect(confirmation.textContent).toMatch(/deleted|removed|event/i)
     expect(confirmation.textContent).toMatch(/EVT-HYD-42|Hyderabad Jazz Night/i)
   } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+test('neither dashboard renders while GET /api/auth/me is still pending', async () => {
+  const email = 'admin@example.com'
+  const password = 'correct-horse-battery-staple'
+  const accessToken = 'fictional-delayed-profile-token'
+  const jazzEvent = {
+    id: 42,
+    event_code: 'EVT-HYD-42',
+    name: 'Hyderabad Jazz Night',
+    venue: 'City Hall',
+    category: 'music',
+    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ticket_price: '249.50',
+    seats_available: 10,
+  }
+
+  let resolveProfile: ((response: Response) => void) | null = null
+  const profilePromise = new Promise<Response>((resolve) => {
+    resolveProfile = resolve
+  })
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const requestUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const method = (init?.method ?? 'GET').toUpperCase()
+
+    if (requestUrl === '/api/auth/login' && method === 'POST') {
+      return new Response(
+        JSON.stringify({ access_token: accessToken, token_type: 'bearer' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      )
+    }
+
+    if (requestUrl === '/api/auth/me' && method === 'GET') {
+      return profilePromise
+    }
+
+    if (requestUrl === '/api/events' && method === 'GET') {
+      return new Response(JSON.stringify([jazzEvent]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({ detail: 'Not found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  try {
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: password } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await waitFor(() => {
+      expect(findRequestCalls(fetchMock, '/api/auth/me', 'GET')).toHaveLength(1)
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /^event management$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^my bookings$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^upcoming events$/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^create event$/i })).toBeNull()
+    expect(screen.queryByLabelText(/^tickets$/i)).toBeNull()
+
+    resolveProfile?.(
+      new Response(JSON.stringify({ email, role: 'admin' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    expect(await screen.findByRole('heading', { name: /^event management$/i })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /^upcoming events$/i })).toBeNull()
+  } finally {
+    resolveProfile?.(
+      new Response(JSON.stringify({ detail: 'Cancelled' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
     fetchMock.mockRestore()
   }
 })
