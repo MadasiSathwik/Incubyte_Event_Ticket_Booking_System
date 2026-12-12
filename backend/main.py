@@ -26,6 +26,12 @@ from pydantic import (
     field_validator,
 )
 
+from backend.booking_idempotency import (
+    IdempotencyKeyHeader,
+    find_booking_replay,
+    hash_idempotency_key,
+    record_booking_result,
+)
 from backend.event_schema import event_write_transaction
 
 
@@ -639,14 +645,25 @@ def book_event(
     event_id: int,
     booking: BookingRequest,
     customer_email: Annotated[str, Depends(require_customer)],
+    idempotency_key: IdempotencyKeyHeader = None,
 ) -> dict[str, int]:
     event_not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
     if not 1 <= event_id <= SQLITE_MAX_INTEGER:
         raise event_not_found
 
+    key_hash = hash_idempotency_key(idempotency_key)
+    expected_price = booking.expected_ticket_price
+    expected_price_minor_units = _price_in_minor_units(expected_price) if expected_price is not None else None
+    fingerprint = (event_id, booking.tickets, expected_price_minor_units)
+
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
+        if key_hash is not None:
+            original_booking_id = find_booking_replay(connection, customer_email, key_hash, fingerprint)
+            if original_booking_id is not None:
+                return {"id": original_booking_id}
+
         if not _table_exists(connection, "events"):
             raise event_not_found
 
@@ -658,8 +675,7 @@ def book_event(
             raise event_not_found
 
         starts_at, price_minor_units, seats_available = event
-        expected_price = booking.expected_ticket_price
-        if expected_price is not None and _price_in_minor_units(expected_price) != price_minor_units:
+        if expected_price_minor_units is not None and expected_price_minor_units != price_minor_units:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Ticket price has changed"
             )
@@ -703,7 +719,11 @@ def book_event(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Could not complete booking"
             )
 
-    return {"id": created_booking[0]}
+        booking_id = created_booking[0]
+        if key_hash is not None:
+            record_booking_result(connection, customer_email, key_hash, fingerprint, booking_id)
+
+    return {"id": booking_id}
 
 
 @app.get("/api/bookings/me")
