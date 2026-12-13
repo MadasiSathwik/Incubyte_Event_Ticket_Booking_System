@@ -559,6 +559,15 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
   }
 })
 
+function isExpandedMyBookingsUrl(requestUrl: string): boolean {
+  const parsed = new URL(requestUrl, 'http://localhost')
+  return (
+    parsed.pathname === '/api/bookings/me' &&
+    parsed.searchParams.get('include_event') === 'true' &&
+    Array.from(parsed.searchParams.keys()).length === 1
+  )
+}
+
 test('signed-in customer opens My Bookings and views confirmed booking details', async () => {
   const email = 'attendee@example.com'
   const password = 'correct-horse-battery-staple'
@@ -611,7 +620,7 @@ test('signed-in customer opens My Bookings and views confirmed booking details',
       })
     }
 
-    if (requestUrl === '/api/bookings/me' && method === 'GET') {
+    if (isExpandedMyBookingsUrl(requestUrl) && method === 'GET') {
       return new Response(JSON.stringify([myBooking]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -640,7 +649,7 @@ test('signed-in customer opens My Bookings and views confirmed booking details',
         const requestUrl =
           typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
         return (
-          requestUrl === '/api/bookings/me' &&
+          isExpandedMyBookingsUrl(requestUrl) &&
           (options?.method ?? 'GET').toUpperCase() === 'GET'
         )
       })
@@ -715,7 +724,7 @@ test('signed-in customer cancels a confirmed booking after confirmation dialog',
       })
     }
 
-    if (requestUrl === '/api/bookings/me' && method === 'GET') {
+    if (isExpandedMyBookingsUrl(requestUrl) && method === 'GET') {
       return new Response(
         JSON.stringify([
           {
@@ -879,7 +888,7 @@ function mockRoleSessionFetch(options: {
       })
     }
 
-    if (requestUrl === '/api/bookings/me' && method === 'GET') {
+    if (isExpandedMyBookingsUrl(requestUrl) && method === 'GET') {
       return new Response(JSON.stringify(options.bookings ?? []), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

@@ -1059,7 +1059,7 @@ test('17. navigating away or signing out cleans up release timers and ignores de
     await advanceFakeTime(60_000)
     expect(findEventGetCalls(fetchMock)).toHaveLength(callsWhileActive)
 
-    fireEvent.click(screen.getByRole('button', { name: /^explore events$/i }))
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /^explore events$/i }))
     await flushFakeRenderCycles(3)
     const callsBeforeSignOut = findEventGetCalls(fetchMock).length
 
@@ -1210,7 +1210,7 @@ test('19. idempotency, quantity restoration across navigation, and price-change 
     fireEvent.click(within(initialDrawer).getByRole('button', { name: /^cancel$/i }))
     fireEvent.click(screen.getByRole('button', { name: /^my bookings$/i }))
     await flushFakeRenderCycles(2)
-    fireEvent.click(screen.getByRole('button', { name: /^explore events$/i }))
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /^explore events$/i }))
     await flushFakeRenderCycles(3)
 
     fireEvent.click(within(findEventContainer('Release Compatibility Show')).getByRole('button', { name: /^book now$/i }))

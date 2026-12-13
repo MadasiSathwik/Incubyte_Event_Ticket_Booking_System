@@ -717,7 +717,7 @@ test('11. does not attach Idempotency-Key to unrelated requests such as login, p
     fireEvent.click(screen.getByRole('button', { name: /^my bookings$/i }))
     await screen.findByRole('heading', { name: /my bookings/i })
 
-    fireEvent.click(screen.getByRole('button', { name: /^explore events$/i }))
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /^explore events$/i }))
     const drawer = await openBookingDrawerForEvent('Hyderabad Jazz Night')
     fireEvent.click(within(drawer).getByRole('button', { name: /^book$/i }))
 

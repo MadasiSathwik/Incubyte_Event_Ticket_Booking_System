@@ -1,14 +1,18 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
-import { formatDecimalPrice, formatLocalDateTime } from './formatting'
+import { useEffect, useRef, useState } from 'react'
+import BookingTicketCard from './BookingTicketCard'
+import CancelBookingDialog from './CancelBookingDialog'
+import {
+  classifyBooking,
+  type CustomerBookingRecord,
+  filterBookings,
+  getNextStartBoundaryMs,
+  getTicketFilterCounts,
+  isBookingCancellable,
+  isCustomerBookingRecord,
+  type TicketWalletFilter,
+} from './ticketWallet'
 
-export interface BookingRecord {
-  id: number
-  event_id: number
-  tickets: number
-  total_price: string | number
-  booked_at: string
-  status: string
-}
+export type BookingRecord = CustomerBookingRecord
 
 interface MyBookingsProps {
   accessToken: string
@@ -18,7 +22,7 @@ interface MyBookingsProps {
 
 type BookingsLoadState =
   | { status: 'loading' }
-  | { status: 'loaded'; bookings: BookingRecord[] }
+  | { status: 'loaded'; bookings: CustomerBookingRecord[] }
   | { status: 'error'; message: string }
 
 interface CancelApiResponse {
@@ -27,298 +31,38 @@ interface CancelApiResponse {
   detail?: unknown
 }
 
-function isBookingRecord(value: unknown): value is BookingRecord {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  const candidate = value as Record<string, unknown>
-  return (
-    typeof candidate.id === 'number' &&
-    typeof candidate.event_id === 'number' &&
-    typeof candidate.tickets === 'number' &&
-    (typeof candidate.total_price === 'string' || typeof candidate.total_price === 'number') &&
-    typeof candidate.booked_at === 'string' &&
-    typeof candidate.status === 'string'
-  )
-}
+const MAX_TIMEOUT_MS = 2_147_483_647
 
-interface BookingTicketCardProps {
-  booking: BookingRecord
-  isIneligible: boolean
-  ineligibleReason: string | null
-  onRequestCancel: (booking: BookingRecord, triggerElement: HTMLButtonElement) => void
-}
+const FILTER_OPTIONS: ReadonlyArray<{ key: TicketWalletFilter; label: string }> = [
+  { key: 'all', label: 'All Bookings' },
+  { key: 'upcoming', label: 'Upcoming' },
+  { key: 'past', label: 'Past' },
+  { key: 'cancelled', label: 'Cancelled' },
+]
 
-function BookingTicketCard({
-  booking,
-  isIneligible,
-  ineligibleReason,
-  onRequestCancel,
-}: BookingTicketCardProps) {
-  const normalizedStatus = booking.status.trim().toLowerCase()
-  const isCancelled = normalizedStatus === 'cancelled'
-  const isConfirmed = normalizedStatus === 'confirmed'
-  const canCancel = isConfirmed && !isIneligible
-
-  const cardSurfaceClass = isCancelled
-    ? 'border-stone-700/70 bg-[#100e0c] opacity-85'
-    : 'border-amber-500/30 bg-[#12100e] shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)]'
-
-  const statusBadgeClass = isCancelled
-    ? 'border-rose-500/40 bg-rose-950/55 text-rose-200'
-    : isConfirmed
-      ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
-      : 'border-stone-500/40 bg-stone-800/70 text-stone-200'
-
-  const statusDotClass = isCancelled
-    ? 'bg-rose-400'
-    : isConfirmed
-      ? 'bg-amber-300'
-      : 'bg-stone-400'
-
-  return (
-    <li
-      className={`booking-ticket-reveal relative flex min-w-0 flex-col overflow-hidden rounded-2xl border ${cardSurfaceClass}`}
-    >
-      {!isCancelled && (
-        <div
-          aria-hidden="true"
-          className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-65"
-        />
-      )}
-
-      {/* Ticket Header Stub */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-4 sm:px-6">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300/80 uppercase">
-            Digital Admission Ticket{' '}
-          </p>
-          <p
-            className={`mt-1 font-mono text-2xl font-black tracking-tight ${
-              isCancelled ? 'text-stone-400 line-through decoration-stone-500/70' : 'text-[#faf7f2]'
-            }`}
-          >
-            #{booking.id}{' '}
-          </p>
-        </div>
-
-        <span
-          className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold tracking-wide capitalize ${statusBadgeClass}`}
-        >
-          <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
-          {booking.status}
-        </span>
-      </div>
-
-      {/* Perforated Seam with Ticket Notches */}
-      <div aria-hidden="true" className="relative z-10 flex items-center">
-        <span
-          className={`-ml-2.5 h-5 w-5 shrink-0 rounded-full border bg-[#090807] ${
-            isCancelled ? 'border-stone-700/70' : 'border-amber-500/30'
-          }`}
-        />
-        <div
-          className={`w-full border-t-2 border-dashed ${
-            isCancelled ? 'border-stone-700/70' : 'border-amber-500/30'
-          }`}
-        />
-        <span
-          className={`-mr-2.5 h-5 w-5 shrink-0 rounded-full border bg-[#090807] ${
-            isCancelled ? 'border-stone-700/70' : 'border-amber-500/30'
-          }`}
-        />
-      </div>
-
-      {/* Ticket Details */}
-      <dl className="relative z-10 grid grid-cols-1 gap-4 px-5 pt-4 pb-5 text-sm sm:grid-cols-2 sm:px-6 sm:pb-6">
-        <div className="min-w-0">
-          <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-            Event ID
-          </dt>
-          <dd className="mt-1 font-mono font-semibold text-stone-100">#{booking.event_id}</dd>
-        </div>
-
-        <div className="min-w-0">
-          <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-            Tickets
-          </dt>
-          <dd className="mt-1 font-medium text-stone-100">
-            {booking.tickets} {booking.tickets === 1 ? 'ticket' : 'tickets'}
-          </dd>
-        </div>
-
-        <div className="min-w-0">
-          <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-            Total price
-          </dt>
-          <dd
-            className={`mt-1 font-semibold ${
-              isCancelled ? 'text-stone-400 line-through' : 'text-amber-300'
-            }`}
-          >
-            {formatDecimalPrice(booking.total_price)}
-          </dd>
-        </div>
-
-        <div className="min-w-0">
-          <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-            Booked on
-          </dt>
-          <dd className="mt-1 font-medium text-stone-100">
-            <time dateTime={booking.booked_at}>{formatLocalDateTime(booking.booked_at)}</time>
-          </dd>
-        </div>
-      </dl>
-
-      {(canCancel || ineligibleReason !== null) && (
-        <div className="relative z-10 border-t border-amber-500/15 px-5 py-4 sm:px-6">
-          {canCancel ? (
-            <button
-              type="button"
-              onClick={(event) => onRequestCancel(booking, event.currentTarget)}
-              className="inline-flex w-full items-center justify-center rounded-lg border border-rose-500/45 bg-rose-950/30 px-4 py-2 text-xs font-semibold tracking-wide text-rose-200 uppercase transition-colors duration-150 hover:border-rose-400 hover:bg-rose-900/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] sm:w-auto"
-            >
-              Cancel booking
-            </button>
-          ) : (
-            <p className="text-xs font-medium text-stone-400">{ineligibleReason}</p>
-          )}
-        </div>
-      )}
-    </li>
-  )
-}
-
-interface CancelBookingDialogProps {
-  booking: BookingRecord
-  isCancelling: boolean
-  errorMessage: string | null
-  onKeepBooking: () => void
-  onConfirmCancellation: () => void
-}
-
-function CancelBookingDialog({
-  booking,
-  isCancelling,
-  errorMessage,
-  onKeepBooking,
-  onConfirmCancellation,
-}: CancelBookingDialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const keepButtonRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    keepButtonRef.current?.focus()
-  }, [booking.id])
-
-  useEffect(() => {
-    function handleWindowKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !isCancelling) {
-        event.preventDefault()
-        onKeepBooking()
-      }
-    }
-
-    window.addEventListener('keydown', handleWindowKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleWindowKeyDown)
-    }
-  }, [isCancelling, onKeepBooking])
-
-  function handleDialogKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'Tab' || dialogRef.current === null) {
-      return
-    }
-
-    const focusable = Array.from(
-      dialogRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    )
-
-    if (focusable.length === 0) {
-      return
-    }
-
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    const active = document.activeElement
-
-    if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault()
-      first.focus()
+function getEmptyFilterCopy(filter: TicketWalletFilter): { title: string; detail: string } {
+  if (filter === 'upcoming') {
+    return {
+      title: 'No upcoming bookings.',
+      detail: 'Select All Bookings above to review your past or cancelled reservations.',
     }
   }
-
-  return (
-    <div
-      className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isCancelling) {
-          onKeepBooking()
-        }
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cancel-booking-dialog-title"
-        aria-describedby="cancel-booking-dialog-description"
-        onKeyDown={handleDialogKeyDown}
-        className="cancel-dialog-reveal w-full max-w-md rounded-2xl border border-amber-500/35 bg-[#141210] p-6 shadow-[0_32px_90px_-24px_rgba(0,0,0,0.95)]"
-      >
-        <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-          Confirm Cancellation
-        </p>
-        <h3
-          id="cancel-booking-dialog-title"
-          className="mt-1.5 text-xl font-extrabold tracking-tight text-[#faf7f2]"
-        >
-          Cancel booking #{booking.id}?
-        </h3>
-        <p
-          id="cancel-booking-dialog-description"
-          className="mt-2 text-sm leading-relaxed text-stone-300"
-        >
-          This cancels booking #{booking.id} for {booking.tickets}{' '}
-          {booking.tickets === 1 ? 'ticket' : 'tickets'} and releases those seats for other guests.
-        </p>
-
-        {errorMessage !== null && (
-          <div
-            role="alert"
-            className="mt-4 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
-          >
-            {errorMessage}
-          </div>
-        )}
-
-        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <button
-            ref={keepButtonRef}
-            type="button"
-            disabled={isCancelling}
-            onClick={onKeepBooking}
-            className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-sm font-semibold text-stone-200 transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            Keep booking
-          </button>
-          <button
-            type="button"
-            disabled={isCancelling}
-            onClick={onConfirmCancellation}
-            className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:bg-amber-400/55"
-          >
-            {isCancelling ? 'Cancelling…' : 'Confirm cancellation'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
+  if (filter === 'past') {
+    return {
+      title: 'No past bookings yet.',
+      detail: 'Confirmed bookings move here automatically once an event begins.',
+    }
+  }
+  if (filter === 'cancelled') {
+    return {
+      title: 'No cancelled bookings.',
+      detail: 'You have not cancelled any event reservations.',
+    }
+  }
+  return {
+    title: 'No bookings match this filter.',
+    detail: 'Select All Bookings above to see every ticket in your wallet.',
+  }
 }
 
 export default function MyBookings({
@@ -328,7 +72,10 @@ export default function MyBookings({
 }: MyBookingsProps) {
   const [state, setState] = useState<BookingsLoadState>({ status: 'loading' })
   const [reloadRequest, setReloadRequest] = useState({ attempt: 0, silent: false })
-  const [dialogBooking, setDialogBooking] = useState<BookingRecord | null>(null)
+  const [activeFilter, setActiveFilter] = useState<TicketWalletFilter>('all')
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [boundaryTick, setBoundaryTick] = useState(0)
+  const [dialogBooking, setDialogBooking] = useState<CustomerBookingRecord | null>(null)
   const [isCancelling, setIsCancelling] = useState(false)
   const [dialogError, setDialogError] = useState<string | null>(null)
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null)
@@ -336,11 +83,13 @@ export default function MyBookings({
   const [ineligibleReasons, setIneligibleReasons] = useState<Record<number, string>>({})
 
   const latestRequestIdRef = useRef(0)
+  const sessionEpochRef = useRef(0)
   const cancelInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
   const cancelTriggerRef = useRef<HTMLButtonElement | null>(null)
   const feedbackRef = useRef<HTMLDivElement | null>(null)
   const actionAlertRef = useRef<HTMLDivElement | null>(null)
+  const confirmedCancellationsRef = useRef<Map<number, string>>(new Map())
 
   useEffect(() => {
     isMountedRef.current = true
@@ -349,14 +98,37 @@ export default function MyBookings({
     }
   }, [])
 
+  // Reset wallet state cleanly whenever the authenticated token changes.
+  useEffect(() => {
+    sessionEpochRef.current += 1
+    latestRequestIdRef.current += 1
+    cancelInFlightRef.current = false
+    cancelTriggerRef.current = null
+    confirmedCancellationsRef.current.clear()
+    setState({ status: 'loading' })
+    setActiveFilter('all')
+    setDialogBooking(null)
+    setIsCancelling(false)
+    setDialogError(null)
+    setFeedbackNotice(null)
+    setActionAlert(null)
+    setIneligibleReasons({})
+    setNowMs(Date.now())
+  }, [accessToken])
+
   useEffect(() => {
     const controller = new AbortController()
     const requestId = latestRequestIdRef.current + 1
     latestRequestIdRef.current = requestId
+    const requestEpoch = sessionEpochRef.current
     let active = true
 
     const isCurrentRequest = () =>
-      active && !controller.signal.aborted && latestRequestIdRef.current === requestId
+      active &&
+      !controller.signal.aborted &&
+      isMountedRef.current &&
+      latestRequestIdRef.current === requestId &&
+      sessionEpochRef.current === requestEpoch
 
     async function fetchMyBookings() {
       if (!reloadRequest.silent) {
@@ -364,7 +136,7 @@ export default function MyBookings({
       }
 
       try {
-        const response = await fetch('/api/bookings/me', {
+        const response = await fetch('/api/bookings/me?include_event=true', {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -382,10 +154,14 @@ export default function MyBookings({
         }
 
         if (!response.ok) {
-          setState({
-            status: 'error',
-            message: 'Unable to load your bookings. Please try again.',
-          })
+          setState((prev) =>
+            reloadRequest.silent && prev.status === 'loaded'
+              ? prev
+              : {
+                  status: 'error',
+                  message: 'Unable to load your bookings. Please try again.',
+                },
+          )
           return
         }
 
@@ -400,23 +176,44 @@ export default function MyBookings({
           return
         }
 
-        if (!Array.isArray(payload) || !payload.every(isBookingRecord)) {
-          setState({
-            status: 'error',
-            message: 'Received an unexpected bookings response. Please try again.',
-          })
+        if (!Array.isArray(payload) || !payload.every(isCustomerBookingRecord)) {
+          setState((prev) =>
+            reloadRequest.silent && prev.status === 'loaded'
+              ? prev
+              : {
+                  status: 'error',
+                  message: 'Received an unexpected bookings response. Please try again.',
+                },
+          )
           return
         }
 
-        setState({ status: 'loaded', bookings: payload })
+        const reconciledBookings = payload.map((item) => {
+          const confirmedStatus = confirmedCancellationsRef.current.get(item.id)
+          if (confirmedStatus !== undefined && item.status !== confirmedStatus) {
+            return {
+              ...item,
+              status: confirmedStatus,
+              ...(typeof item.can_cancel === 'boolean' ? { can_cancel: false } : {}),
+            }
+          }
+          return item
+        })
+
+        setNowMs(Date.now())
+        setState({ status: 'loaded', bookings: reconciledBookings })
       } catch {
         if (!isCurrentRequest()) {
           return
         }
-        setState({
-          status: 'error',
-          message: 'Unable to reach the bookings service. Check your connection and try again.',
-        })
+        setState((prev) =>
+          reloadRequest.silent && prev.status === 'loaded'
+            ? prev
+            : {
+                status: 'error',
+                message: 'Unable to reach the bookings service. Check your connection and try again.',
+              },
+        )
       }
     }
 
@@ -428,7 +225,48 @@ export default function MyBookings({
     }
   }, [accessToken, onUnauthorized, reloadRequest])
 
+  // Single next-boundary timer moves confirmed bookings to Past and disables cancellation right at start time.
+  useEffect(() => {
+    if (state.status !== 'loaded') {
+      return
+    }
+
+    const currentNow = Date.now()
+    const nextBoundaryMs = getNextStartBoundaryMs(state.bookings, currentNow)
+    if (nextBoundaryMs === null) {
+      return
+    }
+
+    const delayMs = Math.max(1, Math.min(nextBoundaryMs - currentNow, MAX_TIMEOUT_MS))
+    const timerId = window.setTimeout(() => {
+      setNowMs(Date.now())
+      setBoundaryTick((prev) => prev + 1)
+    }, delayMs)
+
+    return () => {
+      window.clearTimeout(timerId)
+    }
+  }, [state, nowMs, boundaryTick])
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now())
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [])
+
   function handleRetry() {
+    setActionAlert(null)
     setReloadRequest((prev) => ({ attempt: prev.attempt + 1, silent: false }))
   }
 
@@ -436,10 +274,29 @@ export default function MyBookings({
     setReloadRequest((prev) => ({ attempt: prev.attempt + 1, silent: true }))
   }
 
-  function handleRequestCancel(booking: BookingRecord, triggerElement: HTMLButtonElement) {
+  function getBlockedIdSet(): Set<number> {
+    return new Set(
+      Object.keys(ineligibleReasons)
+        .map((key) => Number(key))
+        .filter((id) => Number.isSafeInteger(id)),
+    )
+  }
+
+  function handleRequestCancel(booking: CustomerBookingRecord, triggerElement: HTMLButtonElement) {
     if (cancelInFlightRef.current) {
       return
     }
+
+    const currentNow = Date.now()
+    setNowMs(currentNow)
+    if (!isBookingCancellable(booking, currentNow, getBlockedIdSet())) {
+      const reason = 'Event has already started'
+      setIneligibleReasons((prev) => ({ ...prev, [booking.id]: reason }))
+      setActionAlert(reason)
+      refreshBookingsSilently()
+      return
+    }
+
     cancelTriggerRef.current = triggerElement
     setDialogError(null)
     setActionAlert(null)
@@ -467,7 +324,13 @@ export default function MyBookings({
       return {
         status: 'loaded',
         bookings: prev.bookings.map((item) =>
-          item.id === bookingId ? { ...item, status: nextStatus } : item,
+          item.id === bookingId
+            ? {
+                ...item,
+                status: nextStatus,
+                ...(typeof item.can_cancel === 'boolean' ? { can_cancel: false } : {}),
+              }
+            : item,
         ),
       }
     })
@@ -479,6 +342,23 @@ export default function MyBookings({
     }
 
     const targetBooking = dialogBooking
+    const submitNowMs = Date.now()
+    setNowMs(submitNowMs)
+
+    if (!isBookingCancellable(targetBooking, submitNowMs, getBlockedIdSet())) {
+      const reason = 'Event has already started'
+      setDialogBooking(null)
+      cancelTriggerRef.current = null
+      setIneligibleReasons((prev) => ({ ...prev, [targetBooking.id]: reason }))
+      setActionAlert(reason)
+      refreshBookingsSilently()
+      queueMicrotask(() => {
+        actionAlertRef.current?.focus()
+      })
+      return
+    }
+
+    const cancelEpoch = sessionEpochRef.current
     cancelInFlightRef.current = true
     setIsCancelling(true)
     setDialogError(null)
@@ -491,7 +371,7 @@ export default function MyBookings({
         },
       })
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || sessionEpochRef.current !== cancelEpoch) {
         return
       }
 
@@ -508,7 +388,7 @@ export default function MyBookings({
         payload = null
       }
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || sessionEpochRef.current !== cancelEpoch) {
         return
       }
 
@@ -523,6 +403,7 @@ export default function MyBookings({
         setActionAlert(detail)
 
         if (/already cancelled/i.test(detail)) {
+          confirmedCancellationsRef.current.set(targetBooking.id, 'cancelled')
           updateBookingStatusLocally(targetBooking.id, 'cancelled')
         } else {
           setIneligibleReasons((prev) => ({ ...prev, [targetBooking.id]: detail }))
@@ -545,49 +426,61 @@ export default function MyBookings({
           ? payload.status
           : 'cancelled'
 
+      confirmedCancellationsRef.current.set(targetBooking.id, nextStatus)
       setDialogBooking(null)
       cancelTriggerRef.current = null
       updateBookingStatusLocally(targetBooking.id, nextStatus)
       setActionAlert(null)
       setFeedbackNotice('Booking cancelled. Released seats are now available for upcoming events.')
+      refreshBookingsSilently()
       queueMicrotask(() => {
         feedbackRef.current?.focus()
       })
     } catch {
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || sessionEpochRef.current !== cancelEpoch) {
         return
       }
       setDialogError('Unable to reach the cancellation service. Check your connection and try again.')
     } finally {
       cancelInFlightRef.current = false
-      if (isMountedRef.current) {
+      if (isMountedRef.current && sessionEpochRef.current === cancelEpoch) {
         setIsCancelling(false)
       }
     }
   }
 
+  const blockedIds = getBlockedIdSet()
+  const loadedBookings = state.status === 'loaded' ? state.bookings : []
+  const filterCounts = getTicketFilterCounts(loadedBookings, nowMs)
+  const filteredBookings =
+    state.status === 'loaded' ? filterBookings(loadedBookings, activeFilter, nowMs) : []
+  const emptyFilterCopy = getEmptyFilterCopy(activeFilter)
+
   return (
     <section
       aria-labelledby="my-bookings-heading"
-      className="dashboard-reveal w-full space-y-6"
+      className="dashboard-reveal w-full space-y-6 pt-2"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-amber-500/20 pb-4">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-            Ticket Wallet
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/90 uppercase">
+            Digital Ticket Wallet
           </p>
           <h2
             id="my-bookings-heading"
-            className="mt-1.5 text-2xl font-black tracking-[-0.03em] text-[#faf7f2] uppercase sm:text-3xl"
+            className="mt-1.5 text-2xl font-black tracking-[-0.03em] text-white uppercase sm:text-3xl"
           >
             My Bookings
           </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            View and manage your confirmed, past, and cancelled event tickets.
+          </p>
         </div>
 
         <button
           type="button"
           onClick={onBackToEvents}
-          className="inline-flex items-center justify-center rounded-lg border border-amber-500/35 bg-transparent px-4 py-2 text-xs font-semibold tracking-wide text-amber-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090807]"
+          className="inline-flex shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold tracking-wider text-amber-200 uppercase transition-colors duration-150 hover:border-amber-400/70 hover:bg-amber-400/10 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f]"
         >
           Back to events
         </button>
@@ -599,7 +492,7 @@ export default function MyBookings({
           tabIndex={-1}
           role="status"
           aria-live="polite"
-          className="ticket-stub-reveal rounded-2xl border border-amber-400/45 bg-[#16130f] px-5 py-4 text-sm font-medium text-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="ticket-stub-reveal rounded-2xl border border-emerald-400/35 bg-[#141a1d] px-5 py-4 text-sm font-medium text-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         >
           {feedbackNotice}
         </div>
@@ -610,7 +503,7 @@ export default function MyBookings({
           ref={actionAlertRef}
           tabIndex={-1}
           role="alert"
-          className="rounded-2xl border border-rose-500/40 bg-rose-950/35 px-5 py-4 text-sm text-rose-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="rounded-2xl border border-rose-500/40 bg-rose-950/40 px-5 py-4 text-sm text-rose-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         >
           {actionAlert}
         </div>
@@ -620,53 +513,119 @@ export default function MyBookings({
         <div
           role="status"
           aria-live="polite"
-          className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center"
+          className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-12 text-center"
         >
-          <p className="text-sm font-medium text-amber-200">Loading your bookings…</p>
+          <p className="text-sm font-medium text-amber-200">Loading your digital tickets…</p>
         </div>
       )}
 
       {state.status === 'error' && (
         <div
           role="alert"
-          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/35 px-6 py-5 sm:flex-row sm:items-center"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/40 px-6 py-5 sm:flex-row sm:items-center"
         >
           <p className="text-sm text-rose-200">{state.message}</p>
           <button
             type="button"
             onClick={handleRetry}
-            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+            className="inline-flex shrink-0 items-center justify-center rounded-full bg-amber-400 px-5 py-2 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f]"
           >
             Retry
           </button>
         </div>
       )}
 
-      {state.status === 'loaded' && state.bookings.length === 0 && (
-        <div className="space-y-4 rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center">
-          <p className="text-base font-medium text-stone-300">You have no bookings yet.</p>
+      {state.status === 'loaded' && loadedBookings.length === 0 && (
+        <div className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-12 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/25 bg-amber-400/10 text-amber-300">
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              aria-hidden="true"
+            >
+              <path d="M4 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1.5a1.5 1.5 0 0 0 0 3V15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5a1.5 1.5 0 0 0 0-3V9Z" />
+              <path d="M9 12h6" strokeLinecap="round" />
+            </svg>
+          </div>
+          <p className="mt-4 text-lg font-bold text-white">You have no bookings yet.</p>
+          <p className="mt-1.5 text-sm text-zinc-400">
+            Discover upcoming live shows and reserve digital tickets in moments.
+          </p>
           <button
             type="button"
             onClick={onBackToEvents}
-            className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+            className="mt-6 inline-flex items-center justify-center rounded-full bg-amber-400 px-6 py-2.5 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f]"
           >
-            Browse upcoming events
+            Explore Events
           </button>
         </div>
       )}
 
-      {state.status === 'loaded' && state.bookings.length > 0 && (
-        <ul className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {state.bookings.map((booking) => (
-            <BookingTicketCard
-              key={booking.id}
-              booking={booking}
-              isIneligible={booking.id in ineligibleReasons}
-              ineligibleReason={ineligibleReasons[booking.id] ?? null}
-              onRequestCancel={handleRequestCancel}
-            />
-          ))}
-        </ul>
+      {state.status === 'loaded' && loadedBookings.length > 0 && (
+        <>
+          <div
+            role="group"
+            aria-label="Filter bookings"
+            className="flex flex-wrap items-center gap-2.5"
+          >
+            {FILTER_OPTIONS.map((option) => {
+              const isSelected = activeFilter === option.key
+              const count = filterCounts[option.key]
+              return (
+                <button
+                  key={option.key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setActiveFilter(option.key)}
+                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold tracking-wide transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f] ${
+                    isSelected
+                      ? 'bg-amber-400 text-[#09080f] shadow-[0_8px_22px_-10px_rgba(251,191,36,0.85)]'
+                      : 'border border-white/12 bg-[#14111f] text-zinc-200 hover:border-amber-400/50 hover:text-white'
+                  }`}
+                >
+                  <span>{option.label}</span>
+                  <span
+                    className={`inline-flex min-w-[1.4rem] items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold ${
+                      isSelected ? 'bg-[#09080f]/15 text-[#09080f]' : 'bg-white/8 text-amber-300'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          {filteredBookings.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-10 text-center">
+              <p className="text-base font-bold text-white">{emptyFilterCopy.title}</p>
+              <p className="mt-1.5 text-sm text-zinc-400">{emptyFilterCopy.detail}</p>
+            </div>
+          ) : (
+            <ul
+              className={
+                filteredBookings.length === 1
+                  ? 'grid max-w-2xl grid-cols-1 gap-5'
+                  : 'grid grid-cols-1 gap-5 lg:grid-cols-2'
+              }
+            >
+              {filteredBookings.map((booking) => (
+                <BookingTicketCard
+                  key={booking.id}
+                  booking={booking}
+                  presentation={classifyBooking(booking, nowMs)}
+                  canCancel={isBookingCancellable(booking, nowMs, blockedIds)}
+                  ineligibleReason={ineligibleReasons[booking.id] ?? null}
+                  onRequestCancel={handleRequestCancel}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       )}
 
       {dialogBooking !== null && (
@@ -675,7 +634,9 @@ export default function MyBookings({
           isCancelling={isCancelling}
           errorMessage={dialogError}
           onKeepBooking={handleKeepBooking}
-          onConfirmCancellation={handleConfirmCancellation}
+          onConfirmCancellation={() => {
+            void handleConfirmCancellation()
+          }}
         />
       )}
     </section>

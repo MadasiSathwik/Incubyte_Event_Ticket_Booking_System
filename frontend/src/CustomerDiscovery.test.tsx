@@ -193,7 +193,7 @@ test('customer navigation shows Explore events, My Bookings, accessible avatar a
     fireEvent.click(screen.getByRole('button', { name: /^my bookings$/i }))
     await screen.findByRole('heading', { name: /my bookings/i })
 
-    fireEvent.click(screen.getByRole('button', { name: /^explore events$/i }))
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /^explore events$/i }))
     await screen.findByRole('heading', { name: /^upcoming events$/i })
 
     const mobileNavToggle = screen.getByRole('button', { name: /navigation menu/i })

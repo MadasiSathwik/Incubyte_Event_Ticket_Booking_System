@@ -274,7 +274,7 @@ async function navigateToMyBookings() {
 }
 
 async function returnToExploreEvents(expectedEventHeading = 'Hyderabad Jazz Night') {
-  fireEvent.click(screen.getByRole('button', { name: /^explore events$/i }))
+  fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /^explore events$/i }))
   await screen.findByRole('heading', { name: /^upcoming events$/i })
   await screen.findByRole('heading', { name: expectedEventHeading })
 }

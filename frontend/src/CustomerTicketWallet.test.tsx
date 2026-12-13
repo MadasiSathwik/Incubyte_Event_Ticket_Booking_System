@@ -1276,7 +1276,7 @@ test('14. navigating between Explore Events and My Bookings preserves unresolved
     fireEvent.click(within(initialDrawer).getByRole('button', { name: /^cancel$/i }))
     await openTicketWallet()
 
-    fireEvent.click(screen.getByRole('button', { name: /^explore events$/i }))
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /^explore events$/i }))
     await flushFakeRenderCycles(4)
 
     fireEvent.click(screen.getByRole('button', { name: /^book now$/i }))

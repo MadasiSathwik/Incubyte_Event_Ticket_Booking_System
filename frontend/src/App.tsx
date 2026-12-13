@@ -558,6 +558,7 @@ export default function App() {
             )
           ) : customerView === 'bookings' ? (
             <MyBookings
+              key={bookingSessionKey}
               accessToken={accessToken}
               onUnauthorized={handleUnauthorized}
               onBackToEvents={() => setCustomerView('events')}
