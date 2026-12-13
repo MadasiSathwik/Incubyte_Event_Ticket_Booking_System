@@ -12,7 +12,8 @@ _CREATE_EVENTS_TABLE = """CREATE TABLE events (
     category TEXT NOT NULL,
     starts_at TEXT NOT NULL,
     ticket_price_minor_units INTEGER NOT NULL,
-    seats_available INTEGER NOT NULL
+    seats_available INTEGER NOT NULL,
+    booking_opens_at TEXT
 )"""
 _EVENT_ID_DEFINITION = re.compile(
     r'CREATE TABLE\s+(?:events|"events"|`events`|\[events\])\s*'
@@ -27,6 +28,14 @@ def _events_schema(connection: sqlite3.Connection) -> str | None:
         "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'events'"
     ).fetchone()
     return row[0] if row is not None else None
+
+
+def _has_booking_opens_at(connection: sqlite3.Connection) -> bool:
+    return any(column[1] == "booking_opens_at" for column in connection.execute("PRAGMA table_info(events)"))
+
+
+def booking_opens_at_column(connection: sqlite3.Connection) -> str:
+    return "booking_opens_at" if _has_booking_opens_at(connection) else "NULL AS booking_opens_at"
 
 
 def _event_id_definition(schema: str) -> re.Match[str]:
@@ -71,7 +80,11 @@ def _ensure_events_schema(connection: sqlite3.Connection, *, create_if_missing: 
     schema = _events_schema(connection)
     if schema is None and not create_if_missing:
         return
-    if schema is not None and _event_id_definition(schema)["autoincrement"]:
+    if (
+        schema is not None
+        and _event_id_definition(schema)["autoincrement"]
+        and _has_booking_opens_at(connection)
+    ):
         return
 
     # Dropping the old table must not trigger foreign key actions on its bookings.
@@ -91,6 +104,8 @@ def _ensure_events_schema(connection: sqlite3.Connection, *, create_if_missing: 
                 _rebuild_events_table(connection, schema, event_id)
                 if foreign_keys and connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise sqlite3.IntegrityError("Event migration failed the foreign key check")
+            if not _has_booking_opens_at(connection):
+                connection.execute("ALTER TABLE events ADD COLUMN booking_opens_at TEXT")
     finally:
         connection.execute(f"PRAGMA foreign_keys = {foreign_keys}")
 

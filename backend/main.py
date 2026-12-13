@@ -23,6 +23,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    ValidationInfo,
     field_validator,
 )
 
@@ -32,7 +33,7 @@ from backend.booking_idempotency import (
     hash_idempotency_key,
     record_booking_result,
 )
-from backend.event_schema import event_write_transaction
+from backend.event_schema import booking_opens_at_column, event_write_transaction
 
 
 app = FastAPI()
@@ -86,6 +87,7 @@ class EventCreateRequest(BaseModel):
     starts_at: AwareDatetime
     ticket_price: TicketPrice
     seats_available: int = Field(strict=True, ge=0, le=SQLITE_MAX_INTEGER)
+    booking_opens_at: AwareDatetime | None = None
 
     @property
     def ticket_price_minor_units(self) -> int:
@@ -98,13 +100,25 @@ class EventCreateRequest(BaseModel):
             raise ValueError("Event text must contain at least one non-whitespace character")
         return text
 
-    @field_validator("starts_at")
+    @field_validator("booking_opens_at", mode="before")
     @classmethod
-    def normalize_start_time(cls, starts_at: datetime) -> datetime:
+    def parse_booking_opens_at(cls, value: object) -> datetime | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("Booking opening time must be an ISO 8601 timestamp")
+        return datetime.fromisoformat(value)
+
+    @field_validator("starts_at", "booking_opens_at")
+    @classmethod
+    def normalize_event_time(cls, value: datetime | None, info: ValidationInfo) -> datetime | None:
+        if value is None:
+            return None
         try:
-            return starts_at.astimezone(UTC)
+            return value.astimezone(UTC)
         except OverflowError as error:
-            raise ValueError("Start time is outside the supported UTC range") from error
+            field_name = "Start time" if info.field_name == "starts_at" else "Booking opening time"
+            raise ValueError(f"{field_name} is outside the supported UTC range") from error
 
 
 class EventListItem(BaseModel):
@@ -116,6 +130,14 @@ class EventListItem(BaseModel):
     starts_at: str
     ticket_price: Decimal
     seats_available: int
+
+
+class EventReleaseListItem(EventListItem):
+    booking_opens_at: str | None
+    release_status: Literal["scheduled", "released"]
+
+
+EventDiscoveryItem = EventReleaseListItem | EventListItem
 
 
 class AddSeatsRequest(BaseModel):
@@ -419,6 +441,18 @@ def _parse_calendar_date(value: str) -> date:
 CalendarDate = Annotated[date, BeforeValidator(_parse_calendar_date)]
 
 
+def _tickets_released(booking_opens_at: str | None, now: datetime) -> bool:
+    return booking_opens_at is None or datetime.fromisoformat(booking_opens_at) <= now
+
+
+def _validate_release_before_start(booking_opens_at: datetime | None, starts_at: datetime) -> None:
+    if booking_opens_at is not None and booking_opens_at >= starts_at:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="booking_opens_at must be earlier than starts_at",
+        )
+
+
 def _list_upcoming_events(
     *,
     name: str = "",
@@ -428,19 +462,22 @@ def _list_upcoming_events(
     date_to: date | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
-) -> list[EventListItem]:
-    starts_after = datetime.now(UTC).isoformat()
+    include_release: bool = False,
+) -> list[EventDiscoveryItem]:
+    now = datetime.now(UTC)
     starts_from = datetime.combine(date_from, time.min, UTC).isoformat() if date_from else None
     starts_through = datetime.combine(date_to, time.max, UTC).isoformat() if date_to else None
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
+        connection.execute("BEGIN")
         if not _table_exists(connection, "events"):
             return []
 
+        release_column = booking_opens_at_column(connection) if include_release else "NULL AS booking_opens_at"
         connection.row_factory = sqlite3.Row
         events = connection.execute(
-            """SELECT id, event_code, name, venue, category, starts_at,
-                      ticket_price_minor_units, seats_available
+            f"""SELECT id, event_code, name, venue, category, starts_at,
+                       ticket_price_minor_units, seats_available, {release_column}
                FROM events
                WHERE starts_at > :starts_after
                  AND (:name = '' OR instr(lower(name), lower(:name)) > 0)
@@ -452,7 +489,7 @@ def _list_upcoming_events(
                  AND (:max_price_minor_units IS NULL OR ticket_price_minor_units <= :max_price_minor_units)
                ORDER BY starts_at ASC, id ASC""",
             {
-                "starts_after": starts_after,
+                "starts_after": now.isoformat(),
                 "name": name,
                 "venue": venue,
                 "category": category,
@@ -463,24 +500,27 @@ def _list_upcoming_events(
             },
         ).fetchall()
 
-    return [
-        EventListItem(
-            id=event["id"],
-            event_code=event["event_code"],
-            name=event["name"],
-            venue=event["venue"],
-            category=event["category"],
-            starts_at=event["starts_at"],
-            ticket_price=Decimal(event["ticket_price_minor_units"]).scaleb(-2),
-            seats_available=event["seats_available"],
-        )
-        for event in events
-    ]
+    result: list[EventDiscoveryItem] = []
+    for event in events:
+        fields = dict(event)
+        booking_opens_at = fields.pop("booking_opens_at")
+        fields["ticket_price"] = Decimal(fields.pop("ticket_price_minor_units")).scaleb(-2)
+        if include_release:
+            result.append(EventReleaseListItem(
+                **fields,
+                booking_opens_at=booking_opens_at,
+                release_status="released" if _tickets_released(booking_opens_at, now) else "scheduled",
+            ))
+        else:
+            result.append(EventListItem(**fields))
+    return result
 
 
 @app.get("/api/events")
-def list_events(_email: Annotated[str, Depends(require_session_email)]) -> list[EventListItem]:
-    return _list_upcoming_events()
+def list_events(
+    _email: Annotated[str, Depends(require_session_email)], include_release: bool = False
+) -> list[EventDiscoveryItem]:
+    return _list_upcoming_events(include_release=include_release)
 
 
 @app.get("/api/events/search")
@@ -493,7 +533,8 @@ def search_events(
     date_to: CalendarDate | None = None,
     min_price: TicketPrice | None = None,
     max_price: TicketPrice | None = None,
-) -> list[EventListItem]:
+    include_release: bool = False,
+) -> list[EventDiscoveryItem]:
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -513,6 +554,7 @@ def search_events(
         date_to=date_to,
         min_price=min_price,
         max_price=max_price,
+        include_release=include_release,
     )
 
 
@@ -520,12 +562,14 @@ def search_events(
 def create_event(
     event: EventCreateRequest, _email: Annotated[str, Depends(require_admin)]
 ) -> dict[str, int | str]:
+    booking_opens_at = event.booking_opens_at
+    _validate_release_before_start(booking_opens_at, event.starts_at)
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with event_write_transaction(database_path, create_if_missing=True) as connection:
         created_event = connection.execute(
             """INSERT INTO events (
-                event_code, name, venue, category, starts_at, ticket_price_minor_units, seats_available
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                event_code, name, venue, category, starts_at, ticket_price_minor_units, seats_available, booking_opens_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(event_code) DO NOTHING
             RETURNING id""",
             (
@@ -536,6 +580,7 @@ def create_event(
                 event.starts_at.isoformat(),
                 event.ticket_price_minor_units,
                 event.seats_available,
+                booking_opens_at.isoformat() if booking_opens_at is not None else None,
             ),
         ).fetchone()
         if created_event is None:
@@ -555,16 +600,39 @@ def update_event(
         raise event_not_found
 
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with event_write_transaction(database_path) as connection:
         if not _table_exists(connection, "events"):
             raise event_not_found
+
+        existing_event = connection.execute(
+            "SELECT booking_opens_at FROM events WHERE id = ?", (event_id,)
+        ).fetchone()
+        if existing_event is None:
+            raise event_not_found
+
+        booking_opens_at = event.booking_opens_at
+        if "booking_opens_at" not in event.model_fields_set and existing_event[0] is not None:
+            booking_opens_at = datetime.fromisoformat(existing_event[0])
+        _validate_release_before_start(booking_opens_at, event.starts_at)
+
+        if (
+            booking_opens_at is not None
+            and booking_opens_at > datetime.now(UTC)
+            and _table_exists(connection, "bookings")
+            and connection.execute(
+                "SELECT 1 FROM bookings WHERE event_id = ? AND status = 'confirmed' LIMIT 1", (event_id,)
+            ).fetchone() is not None
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot schedule a future release for an event with confirmed bookings",
+            )
 
         try:
             updated_event = connection.execute(
                 """UPDATE events
                    SET event_code = ?, name = ?, venue = ?, category = ?, starts_at = ?,
-                       ticket_price_minor_units = ?
+                       ticket_price_minor_units = ?, booking_opens_at = ?
                    WHERE id = ? AND seats_available = ?
                    RETURNING id, event_code""",
                 (
@@ -574,6 +642,7 @@ def update_event(
                     event.category,
                     event.starts_at.isoformat(),
                     event.ticket_price_minor_units,
+                    booking_opens_at.isoformat() if booking_opens_at is not None else None,
                     event_id,
                     event.seats_available,
                 ),
@@ -586,9 +655,6 @@ def update_event(
             ) from None
 
         if updated_event is None:
-            existing_event = connection.execute("SELECT 1 FROM events WHERE id = ?", (event_id,))
-            if existing_event.fetchone() is None:
-                raise event_not_found
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Seat availability does not match the current count",
@@ -693,20 +759,26 @@ def book_event(
         if not _table_exists(connection, "events"):
             raise event_not_found
 
+        release_column = booking_opens_at_column(connection)
         event = connection.execute(
-            "SELECT starts_at, ticket_price_minor_units, seats_available FROM events WHERE id = ?",
+            f"SELECT starts_at, ticket_price_minor_units, seats_available, {release_column} FROM events WHERE id = ?",
             (event_id,),
         ).fetchone()
         if event is None:
             raise event_not_found
 
-        starts_at, price_minor_units, seats_available = event
+        starts_at, price_minor_units, seats_available, booking_opens_at = event
+        now = datetime.now(UTC)
+        if not _tickets_released(booking_opens_at, now):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Ticket sales have not opened yet"
+            )
         if expected_price_minor_units is not None and expected_price_minor_units != price_minor_units:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Ticket price has changed"
             )
 
-        booked_at = datetime.now(UTC).isoformat()
+        booked_at = now.isoformat()
         if starts_at <= booked_at:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event has already started")
         if booking.tickets > seats_available:
