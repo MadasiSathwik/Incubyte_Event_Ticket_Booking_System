@@ -1,6 +1,9 @@
-fastapi
-uvicorn
-pytest
-httpx
-argon2-cffi
-email-validator
+-c constraints.txt
+
+argon2-cffi==25.1.0
+email-validator==2.4.0
+fastapi==0.167.0
+httpx==0.29.0
+pydantic==2.14.4
+pytest==9.2.0
+uvicorn==0.56.0

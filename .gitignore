@@ -2,18 +2,40 @@
 .venv/
 venv/
 
-# Python and pytest caches
+# Python caches and coverage reports
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+.coverage.*
+/htmlcov/
 
 # Environment files
 .env
 .env.*
+!.env.example
 
-# Local SQLite database
-/tickets.sqlite3
+# Local SQLite data, sidecars and backups
+/.local/
+/backups/
+*.db
+*.sqlite
+*.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+*.db.bak
+*.sqlite.bak
+*.sqlite3.bak
+
+# Local credentials and private keys
+*.key
+*.pem
+*.p12
+*.pfx
 
 # Frontend dependencies and build output
 /frontend/node_modules/
 /frontend/dist/
+/frontend/coverage/
+*.tsbuildinfo
