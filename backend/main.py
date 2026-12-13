@@ -79,10 +79,26 @@ class LoginRequest(CredentialsRequest):
     pass
 
 
+def _validate_non_blank_event_text(text: str) -> str:
+    if not text.strip():
+        raise ValueError("Event text must contain at least one non-whitespace character")
+    return text
+
+
+def _normalize_utc(value: datetime, field_name: str) -> datetime:
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as error:
+        raise ValueError(f"{field_name} is outside the supported UTC range") from error
+
+
+EventVenue = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_validate_non_blank_event_text)]
+
+
 class EventCreateRequest(BaseModel):
     event_code: str = Field(min_length=1, max_length=50)
     name: str = Field(min_length=1, max_length=200)
-    venue: str = Field(min_length=1, max_length=200)
+    venue: EventVenue
     category: str = Field(min_length=1, max_length=100)
     starts_at: AwareDatetime
     ticket_price: TicketPrice
@@ -93,12 +109,10 @@ class EventCreateRequest(BaseModel):
     def ticket_price_minor_units(self) -> int:
         return _price_in_minor_units(self.ticket_price)
 
-    @field_validator("event_code", "name", "venue", "category")
+    @field_validator("event_code", "name", "category")
     @classmethod
     def validate_non_blank_text(cls, text: str) -> str:
-        if not text.strip():
-            raise ValueError("Event text must contain at least one non-whitespace character")
-        return text
+        return _validate_non_blank_event_text(text)
 
     @field_validator("booking_opens_at", mode="before")
     @classmethod
@@ -114,11 +128,8 @@ class EventCreateRequest(BaseModel):
     def normalize_event_time(cls, value: datetime | None, info: ValidationInfo) -> datetime | None:
         if value is None:
             return None
-        try:
-            return value.astimezone(UTC)
-        except OverflowError as error:
-            field_name = "Start time" if info.field_name == "starts_at" else "Booking opening time"
-            raise ValueError(f"{field_name} is outside the supported UTC range") from error
+        field_name = "Start time" if info.field_name == "starts_at" else "Booking opening time"
+        return _normalize_utc(value, field_name)
 
 
 class EventListItem(BaseModel):
@@ -147,6 +158,22 @@ class AddSeatsRequest(BaseModel):
 class BookingRequest(BaseModel):
     tickets: int = Field(strict=True, gt=0)
     expected_ticket_price: TicketPrice | None = None
+    expected_venue: EventVenue | None = None
+    expected_starts_at: AwareDatetime | None = None
+
+    @field_validator("expected_starts_at", mode="before")
+    @classmethod
+    def parse_expected_start(cls, value: object) -> datetime | None:
+        if value is None or isinstance(value, datetime):
+            return value
+        if not isinstance(value, str):
+            raise ValueError("Expected start time must be an ISO 8601 timestamp")
+        return datetime.fromisoformat(value)
+
+    @field_validator("expected_starts_at")
+    @classmethod
+    def normalize_expected_start(cls, value: datetime | None) -> datetime | None:
+        return _normalize_utc(value, "Expected start time") if value is not None else None
 
 
 class BookingListItem(BaseModel):
@@ -757,7 +784,12 @@ def book_event(
     key_hash = hash_idempotency_key(idempotency_key)
     expected_price = booking.expected_ticket_price
     expected_price_minor_units = _price_in_minor_units(expected_price) if expected_price is not None else None
-    fingerprint = (event_id, booking.tickets, expected_price_minor_units)
+    expected_venue = booking.expected_venue
+    expected_start = booking.expected_starts_at
+    fingerprint = (
+        event_id, booking.tickets, expected_price_minor_units, expected_venue,
+        expected_start.isoformat() if expected_start is not None else None,
+    )
 
     with closing(connect_database()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -771,18 +803,24 @@ def book_event(
 
         release_column = booking_opens_at_column(connection)
         event = connection.execute(
-            f"SELECT starts_at, ticket_price_minor_units, seats_available, {release_column} FROM events WHERE id = ?",
+            f"""SELECT venue, starts_at, ticket_price_minor_units, seats_available, {release_column}
+                FROM events WHERE id = ?""",
             (event_id,),
         ).fetchone()
         if event is None:
             raise event_not_found
 
-        starts_at, price_minor_units, seats_available, booking_opens_at = event
+        venue, starts_at, price_minor_units, seats_available, booking_opens_at = event
         now = datetime.now(UTC)
         if not _tickets_released(booking_opens_at, now):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Ticket sales have not opened yet"
             )
+        if (
+            (expected_venue is not None and expected_venue != venue)
+            or (expected_start is not None and expected_start != datetime.fromisoformat(starts_at))
+        ):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event details have changed")
         if expected_price_minor_units is not None and expected_price_minor_units != price_minor_units:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Ticket price has changed"

@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from hashlib import sha256
 from typing import Annotated
 
@@ -11,7 +12,7 @@ IdempotencyKeyHeader = Annotated[
     str | None,
     Header(alias="Idempotency-Key", description=f"Customer-scoped key of {_KEY_REQUIREMENTS}."),
 ]
-BookingFingerprint = tuple[int, int, int | None]
+BookingFingerprint = tuple[int, int, int | None, str | None, str | None]
 
 
 def hash_idempotency_key(key: str | None) -> str | None:
@@ -36,24 +37,32 @@ def find_booking_replay(
             tickets INTEGER NOT NULL,
             expected_price_minor_units INTEGER,
             booking_id INTEGER NOT NULL,
+            expected_venue TEXT,
+            expected_starts_at TEXT,
             PRIMARY KEY (customer_email, key_hash)
         )"""
     )
-    record = connection.execute(
-        """SELECT event_id, tickets, expected_price_minor_units, booking_id
-           FROM booking_idempotency WHERE customer_email = ? AND key_hash = ?""",
-        (customer_email, key_hash),
-    ).fetchone()
+    with closing(connection.cursor()) as cursor:
+        cursor.row_factory = sqlite3.Row
+        record = cursor.execute(
+            "SELECT * FROM booking_idempotency WHERE customer_email = ? AND key_hash = ?",
+            (customer_email, key_hash),
+        ).fetchone()
     if record is None:
         return None
 
-    event_id, tickets, expected_price_minor_units, booking_id = record
-    if (event_id, tickets, expected_price_minor_units) != fingerprint:
+    columns = record.keys()
+    stored_fingerprint = (
+        record["event_id"], record["tickets"], record["expected_price_minor_units"],
+        record["expected_venue"] if "expected_venue" in columns else None,
+        record["expected_starts_at"] if "expected_starts_at" in columns else None,
+    )
+    if stored_fingerprint != fingerprint:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Idempotency-Key was already used for a different booking request",
         )
-    return booking_id
+    return record["booking_id"]
 
 
 def record_booking_result(
@@ -63,9 +72,16 @@ def record_booking_result(
     fingerprint: BookingFingerprint,
     booking_id: int,
 ) -> None:
+    # Upgrade only when recording a new result, inside the booking's write transaction.
+    columns = {column[1] for column in connection.execute("PRAGMA table_info(booking_idempotency)")}
+    for column in ("expected_venue", "expected_starts_at"):
+        if column not in columns:
+            connection.execute(f"ALTER TABLE booking_idempotency ADD COLUMN {column} TEXT")
+
     connection.execute(
         """INSERT INTO booking_idempotency (
-               customer_email, key_hash, event_id, tickets, expected_price_minor_units, booking_id
-           ) VALUES (?, ?, ?, ?, ?, ?)""",
+               customer_email, key_hash, event_id, tickets, expected_price_minor_units,
+               expected_venue, expected_starts_at, booking_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (customer_email, key_hash, *fingerprint, booking_id),
     )
