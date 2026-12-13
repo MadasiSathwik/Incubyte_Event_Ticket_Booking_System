@@ -564,17 +564,16 @@ test('7. released events with more than 10 seats do not display misleading scarc
 test('8. free events communicate free admission while preserving expected_ticket_price "0.00" during booking', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(FIXED_NOW)
+  const freeParkEvent = makeReleaseEvent({
+    id: 42,
+    name: 'Community Symphony in the Park',
+    ticket_price: '0.00',
+    seats_available: 50,
+    release_status: 'released',
+    booking_opens_at: null,
+  })
   const fetchMock = mockCustomerReleaseFetch({
-    initialEvents: [
-      makeReleaseEvent({
-        id: 42,
-        name: 'Community Symphony in the Park',
-        ticket_price: '0.00',
-        seats_available: 50,
-        release_status: 'released',
-        booking_opens_at: null,
-      }),
-    ],
+    initialEvents: [freeParkEvent],
   })
 
   try {
@@ -595,6 +594,8 @@ test('8. free events communicate free admission while preserving expected_ticket
     expect(JSON.parse(String(bookCalls[0][1]?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '0.00',
+      expected_venue: freeParkEvent.venue,
+      expected_starts_at: freeParkEvent.starts_at,
     })
   } finally {
     fetchMock.mockRestore()
@@ -799,6 +800,8 @@ test('12. released server response automatically enables booking without page na
     expect(JSON.parse(String(bookCalls[0][1]?.body))).toEqual({
       tickets: 1,
       expected_ticket_price: '249.50',
+      expected_venue: scheduledEvent.venue,
+      expected_starts_at: scheduledEvent.starts_at,
     })
     expect(getCallHeaders(bookCalls[0]).get('idempotency-key')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()

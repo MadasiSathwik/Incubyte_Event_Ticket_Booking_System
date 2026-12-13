@@ -277,6 +277,8 @@ test('hero carousel avoids duplicating featured event, updates live booking tota
     expect(JSON.parse(String(bookOptions?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '249.50',
+      expected_venue: events[0].venue,
+      expected_starts_at: events[0].starts_at,
     })
 
     await waitFor(() => {
@@ -431,6 +433,8 @@ test('booking drawer renders via portal into document.body with scroll lock, sti
     expect(JSON.parse(String(bookOptions?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '1499.00',
+      expected_venue: highPriceEvent.venue,
+      expected_starts_at: highPriceEvent.starts_at,
     })
 
     await waitFor(() => {

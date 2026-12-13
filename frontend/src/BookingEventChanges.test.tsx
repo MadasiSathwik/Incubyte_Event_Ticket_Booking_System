@@ -717,7 +717,8 @@ test('12. sold-out, started, or unavailable events cannot be confirmed', async (
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
-  expect(await screen.findByText(/sold out/i)).toBeTruthy()
+  const soldOutAlert = await screen.findByRole('alert')
+  expect(soldOutAlert.textContent).toMatch(/sold out/i)
   expect(findBookCalls(soldOutScenario.fetchSpy)).toHaveLength(1)
 
   cleanup()

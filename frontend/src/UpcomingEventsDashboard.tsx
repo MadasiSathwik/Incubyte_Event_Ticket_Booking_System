@@ -10,6 +10,8 @@ import {
   isAmbiguousBookingOutcomeStatus,
   isIdempotencyKeyConflictDetail,
   isValidBookingId,
+  normalizePurchaseExpectedPrice,
+  normalizePurchaseStartsAt,
   useBookingIdempotencyKey,
 } from './bookingIdempotency'
 import {
@@ -62,12 +64,16 @@ interface BookingApiResponse {
   detail?: unknown
 }
 
-interface PriceChangePrompt {
+type BookingConflictKind = 'price' | 'details'
+
+interface BookingChangePrompt {
   event: UpcomingEvent
   quantity: number
   previousPrice: string
   updatedPrice: string
   revisedTotal: string
+  previousVenue: string
+  previousStartsAt: string
 }
 
 type EventsFetchResult =
@@ -240,7 +246,7 @@ export default function UpcomingEventsDashboard({
   const [dashboardBookingAlert, setDashboardBookingAlert] = useState<string | null>(null)
   const [pendingBookingEventId, setPendingBookingEventId] = useState<number | null>(null)
   const [bookingConfirmation, setBookingConfirmation] = useState<BookingConfirmation | null>(null)
-  const [priceChangePrompt, setPriceChangePrompt] = useState<PriceChangePrompt | null>(null)
+  const [priceChangePrompt, setPriceChangePrompt] = useState<BookingChangePrompt | null>(null)
   const [priceDialogError, setPriceDialogError] = useState<string | null>(null)
   const [isConfirmingPriceChange, setIsConfirmingPriceChange] = useState(false)
   const [fetchSettledCount, setFetchSettledCount] = useState(0)
@@ -505,16 +511,19 @@ export default function UpcomingEventsDashboard({
     return result
   }
 
-  async function retrieveLatestEventForPriceConflict(
+  async function retrieveLatestEventForConflict(
     targetEventId: number,
     filtersSnapshot: EventSearchFilters,
+    conflictKind: BookingConflictKind,
   ): Promise<
     | { outcome: 'unauthorized' }
     | { outcome: 'error'; message: string }
     | { outcome: 'resolved'; event: UpcomingEvent | null; isVisibleInList: boolean }
   > {
     const refreshFailedMessage =
-      'Ticket price changed, and the latest event details could not be loaded. Refresh and try again.'
+      conflictKind === 'details'
+        ? 'Event details changed, and the latest event details could not be loaded. Refresh and try again.'
+        : 'Ticket price changed, and the latest event details could not be loaded. Refresh and try again.'
 
     const filteredResult = await refreshFilteredListSnapshot(filtersSnapshot)
     if (!isMountedRef.current) {
@@ -539,7 +548,7 @@ export default function UpcomingEventsDashboard({
     }
 
     // Preserve active search filters while checking unfiltered /api/events in case the
-    // price increase moved the event outside the customer's active filter thresholds.
+    // updated venue, date, or price moved the event outside the customer's active filter thresholds.
     const unfilteredResult = await fetchEventsFromApi('/api/events?include_release=true', accessToken)
     if (!isMountedRef.current) {
       return { outcome: 'error', message: refreshFailedMessage }
@@ -557,18 +566,22 @@ export default function UpcomingEventsDashboard({
     return { outcome: 'resolved', event: fallbackEvent, isVisibleInList: false }
   }
 
-  async function handlePriceChangeConflict(options: {
+  async function handleEventChangeConflict(options: {
+    conflictKind: BookingConflictKind
     targetEvent: UpcomingEvent
     quantity: number
     previousPrice: string
+    previousVenue: string
+    previousStartsAt: string
     fromPriceDialog: boolean
     filtersSnapshot: EventSearchFilters
     sessionEpoch: number
     idempotencyKey: string
   }) {
-    const resolution = await retrieveLatestEventForPriceConflict(
+    const resolution = await retrieveLatestEventForConflict(
       options.targetEvent.id,
       options.filtersSnapshot,
+      options.conflictKind,
     )
     if (!isMountedRef.current || bookingSessionEpochRef.current !== options.sessionEpoch) {
       return
@@ -665,11 +678,32 @@ export default function UpcomingEventsDashboard({
       return
     }
 
+    const venueChanged = options.previousVenue !== latestEvent.venue
+    const scheduleChanged =
+      normalizePurchaseStartsAt(options.previousStartsAt) !==
+      normalizePurchaseStartsAt(latestEvent.starts_at)
+    const priceChanged =
+      normalizePurchaseExpectedPrice(options.previousPrice) !==
+      normalizePurchaseExpectedPrice(updatedPrice)
+
+    if (!venueChanged && !scheduleChanged && !priceChanged) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      reportBookingFailure(
+        latestEvent.id,
+        'Event details changed before your booking completed. Review the updated details and try booking again.',
+        resolution.isVisibleInList,
+      )
+      return
+    }
+
     clearCardBookingError(latestEvent.id)
     setDashboardBookingAlert(null)
     setPriceDialogError(
       options.fromPriceDialog
-        ? 'The ticket price changed again before confirmation. Review the updated price below before confirming.'
+        ? venueChanged || scheduleChanged
+          ? 'Event details changed again before confirmation. Review the updated details below before confirming.'
+          : 'The ticket price changed again before confirmation. Review the updated price below before confirming.'
         : null,
     )
     setPriceChangePrompt({
@@ -678,6 +712,8 @@ export default function UpcomingEventsDashboard({
       previousPrice: options.previousPrice,
       updatedPrice,
       revisedTotal,
+      previousVenue: options.previousVenue,
+      previousStartsAt: options.previousStartsAt,
     })
   }
 
@@ -685,6 +721,8 @@ export default function UpcomingEventsDashboard({
     targetEvent: UpcomingEvent
     quantity: number
     expectedPrice: string
+    expectedVenue: string
+    expectedStartsAt: string
     fromPriceDialog: boolean
   }) {
     if (bookingInFlightRef.current) {
@@ -711,6 +749,8 @@ export default function UpcomingEventsDashboard({
         eventId: options.targetEvent.id,
         quantity: options.quantity,
         expectedTicketPrice: options.expectedPrice,
+        expectedVenue: options.expectedVenue,
+        expectedStartsAt: options.expectedStartsAt,
       })
 
       const response = await fetch(`/api/events/${options.targetEvent.id}/book`, {
@@ -723,6 +763,8 @@ export default function UpcomingEventsDashboard({
         body: JSON.stringify({
           tickets: options.quantity,
           expected_ticket_price: options.expectedPrice,
+          expected_venue: options.expectedVenue,
+          expected_starts_at: options.expectedStartsAt,
         }),
       })
 
@@ -758,12 +800,17 @@ export default function UpcomingEventsDashboard({
             ? payload.detail.trim()
             : 'Unable to complete booking due to a seat or schedule conflict.'
 
-        if (/^ticket price has changed$/i.test(conflictDetail)) {
+        const isPriceConflict = /^ticket price has changed$/i.test(conflictDetail)
+        const isDetailsConflict = /^event details have changed$/i.test(conflictDetail)
+        if (isPriceConflict || isDetailsConflict) {
           setDrawerEventSnapshot(null)
-          await handlePriceChangeConflict({
+          await handleEventChangeConflict({
+            conflictKind: isPriceConflict ? 'price' : 'details',
             targetEvent: options.targetEvent,
             quantity: options.quantity,
             previousPrice: options.expectedPrice,
+            previousVenue: options.expectedVenue,
+            previousStartsAt: options.expectedStartsAt,
             fromPriceDialog: options.fromPriceDialog,
             filtersSnapshot,
             sessionEpoch,
@@ -992,6 +1039,8 @@ export default function UpcomingEventsDashboard({
       targetEvent: event,
       quantity,
       expectedPrice: formatDecimalPrice(event.ticket_price),
+      expectedVenue: event.venue,
+      expectedStartsAt: event.starts_at,
       fromPriceDialog: false,
     })
   }
@@ -1020,6 +1069,8 @@ export default function UpcomingEventsDashboard({
       targetEvent: priceChangePrompt.event,
       quantity: priceChangePrompt.quantity,
       expectedPrice: priceChangePrompt.updatedPrice,
+      expectedVenue: priceChangePrompt.event.venue,
+      expectedStartsAt: priceChangePrompt.event.starts_at,
       fromPriceDialog: true,
     })
   }
@@ -1032,10 +1083,8 @@ export default function UpcomingEventsDashboard({
       ? loadedEvents.filter((_, index) => index !== safeFeaturedIndex)
       : []
 
-  const selectedDrawerEvent =
-    drawerEventSnapshot !== null
-      ? (loadedEvents.find((item) => item.id === drawerEventSnapshot.id) ?? drawerEventSnapshot)
-      : null
+  // Keep the captured drawer snapshot isolated from background event refreshes while open.
+  const selectedDrawerEvent = drawerEventSnapshot
 
   function handleSelectHeroSlide(nextIndex: number) {
     setFeaturedEventIndex(nextIndex)
@@ -1291,6 +1340,10 @@ export default function UpcomingEventsDashboard({
         <PriceChangeDialog
           eventName={priceChangePrompt.event.name}
           quantity={priceChangePrompt.quantity}
+          previousVenue={priceChangePrompt.previousVenue}
+          updatedVenue={priceChangePrompt.event.venue}
+          previousStartsAt={priceChangePrompt.previousStartsAt}
+          updatedStartsAt={priceChangePrompt.event.starts_at}
           previousPrice={priceChangePrompt.previousPrice}
           updatedPrice={priceChangePrompt.updatedPrice}
           revisedTotal={priceChangePrompt.revisedTotal}

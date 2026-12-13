@@ -548,6 +548,8 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
     expect(JSON.parse(typeof body === 'string' ? body : '')).toEqual({
       tickets: 2,
       expected_ticket_price: '249.50',
+      expected_venue: jazzEvent.venue,
+      expected_starts_at: jazzEvent.starts_at,
     })
 
     const confirmation = await screen.findByRole('status')

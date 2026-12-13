@@ -7,14 +7,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mockRepricedEventFetch(options: { accessToken: string; email: string }) {
+function mockRepricedEventFetch(options: {
+  accessToken: string
+  email: string
+  venue?: string
+  startsAt?: string
+}) {
   let currentEvent = {
     id: 42,
     event_code: 'EVT-HYD-42',
     name: 'Hyderabad Jazz Night',
-    venue: 'City Hall',
+    venue: options.venue ?? 'City Hall',
     category: 'music',
-    starts_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    starts_at: options.startsAt ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     ticket_price: '249.50',
     seats_available: 10,
   }
@@ -115,6 +120,8 @@ async function openPriceChangeConfirmationDialog(options: {
   accessToken: string
   email: string
   password: string
+  expectedVenue: string
+  expectedStartsAt: string
   fetchMock: ReturnType<typeof mockRepricedEventFetch>
 }) {
   render(<App />)
@@ -151,6 +158,8 @@ async function openPriceChangeConfirmationDialog(options: {
   expect(JSON.parse(typeof firstBody === 'string' ? firstBody : '')).toEqual({
     tickets: 2,
     expected_ticket_price: '249.50',
+    expected_venue: options.expectedVenue,
+    expected_starts_at: options.expectedStartsAt,
   })
 
   const dialog = await screen.findByRole('dialog', { name: /ticket price changed/i })
@@ -171,14 +180,23 @@ test('shows price-change confirmation dialog on 409 conflict and submits updated
   const email = 'attendee@example.com'
   const password = 'correct-horse-battery-staple'
   const accessToken = 'fictional-price-confirm-token'
+  const expectedVenue = 'City Hall'
+  const expectedStartsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
 
-  const fetchMock = mockRepricedEventFetch({ accessToken, email })
+  const fetchMock = mockRepricedEventFetch({
+    accessToken,
+    email,
+    venue: expectedVenue,
+    startsAt: expectedStartsAt,
+  })
 
   try {
     const { dialog, findBookCalls } = await openPriceChangeConfirmationDialog({
       accessToken,
       email,
       password,
+      expectedVenue,
+      expectedStartsAt,
       fetchMock,
     })
 
@@ -203,6 +221,8 @@ test('shows price-change confirmation dialog on 409 conflict and submits updated
     expect(JSON.parse(typeof secondBody === 'string' ? secondBody : '')).toEqual({
       tickets: 2,
       expected_ticket_price: '399.00',
+      expected_venue: expectedVenue,
+      expected_starts_at: expectedStartsAt,
     })
 
     await waitFor(() => {
@@ -222,14 +242,23 @@ test('cancelling price-change confirmation dialog sends no additional booking re
   const email = 'attendee@example.com'
   const password = 'correct-horse-battery-staple'
   const accessToken = 'fictional-price-cancel-token'
+  const expectedVenue = 'City Hall'
+  const expectedStartsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
 
-  const fetchMock = mockRepricedEventFetch({ accessToken, email })
+  const fetchMock = mockRepricedEventFetch({
+    accessToken,
+    email,
+    venue: expectedVenue,
+    startsAt: expectedStartsAt,
+  })
 
   try {
     const { dialog, findBookCalls } = await openPriceChangeConfirmationDialog({
       accessToken,
       email,
       password,
+      expectedVenue,
+      expectedStartsAt,
       fetchMock,
     })
 

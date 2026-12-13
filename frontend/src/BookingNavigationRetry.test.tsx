@@ -726,8 +726,9 @@ function makeMultiTicketEvents(): MockEventRecord[] {
 }
 
 test('8. network failure restores pending quantity 19, price breakdown, total INR 28,481.00, and reuses Idempotency-Key across My Bookings navigation', async () => {
+  const initialEvents = makeMultiTicketEvents()
   const fetchMock = mockNavigationIdempotencyFetch({
-    initialEvents: makeMultiTicketEvents(),
+    initialEvents,
     onBook: ({ callIndex }) => {
       if (callIndex === 1) {
         throw new TypeError('Failed to fetch')
@@ -792,6 +793,8 @@ test('8. network failure restores pending quantity 19, price breakdown, total IN
     expect(JSON.parse(String(retryCall[1]?.body))).toEqual({
       tickets: 19,
       expected_ticket_price: '1499.00',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
 
     const originalKey = expectValidIdempotencyKey(firstCall)
@@ -806,8 +809,9 @@ test('8. network failure restores pending quantity 19, price breakdown, total IN
 })
 
 test('9. HTTP 503 restores pending quantity 19, price breakdown, total INR 28,481.00, and reuses Idempotency-Key across My Bookings navigation', async () => {
+  const initialEvents = makeMultiTicketEvents()
   const fetchMock = mockNavigationIdempotencyFetch({
-    initialEvents: makeMultiTicketEvents(),
+    initialEvents,
     onBook: ({ callIndex }) => {
       if (callIndex === 1) {
         return new Response(JSON.stringify({ detail: 'Booking service temporarily unavailable' }), {
@@ -875,6 +879,8 @@ test('9. HTTP 503 restores pending quantity 19, price breakdown, total INR 28,48
     expect(JSON.parse(String(retryCall[1]?.body))).toEqual({
       tickets: 19,
       expected_ticket_price: '1499.00',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
 
     const originalKey = expectValidIdempotencyKey(firstCall)
@@ -889,8 +895,9 @@ test('9. HTTP 503 restores pending quantity 19, price breakdown, total INR 28,48
 })
 
 test('10. completed booking clears pending quantity and starts the next purchase at 1 with a fresh key', async () => {
+  const initialEvents = makeMultiTicketEvents()
   const fetchMock = mockNavigationIdempotencyFetch({
-    initialEvents: makeMultiTicketEvents(),
+    initialEvents,
     onBook: ({ callIndex, addBooking }) => {
       if (callIndex === 1) {
         return new Response(JSON.stringify({ detail: 'Temporary gateway outage' }), {
@@ -973,6 +980,8 @@ test('10. completed booking clears pending quantity and starts the next purchase
     expect(JSON.parse(String(nextPurchaseCall[1]?.body))).toEqual({
       tickets: 1,
       expected_ticket_price: '1499.00',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
   } finally {
     fetchMock.mockRestore()
@@ -985,8 +994,9 @@ test('11. signing out and switching accounts clears pending ticket quantity 19 a
   const aliceToken = 'fictional-qty-alice-token'
   const bobToken = 'fictional-qty-bob-token'
 
+  const initialEvents = makeMultiTicketEvents()
   const fetchMock = mockNavigationIdempotencyFetch({
-    initialEvents: makeMultiTicketEvents(),
+    initialEvents,
     accounts: {
       [aliceEmail]: aliceToken,
       [bobEmail]: bobToken,
@@ -1045,6 +1055,8 @@ test('11. signing out and switching accounts clears pending ticket quantity 19 a
     expect(JSON.parse(String(bobCall[1]?.body))).toEqual({
       tickets: 1,
       expected_ticket_price: '1499.00',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
     const aliceKey = expectValidIdempotencyKey(aliceCall)
     const bobKey = expectValidIdempotencyKey(bobCall)

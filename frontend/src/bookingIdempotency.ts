@@ -12,12 +12,17 @@ export interface BookingPurchaseIntent {
   eventId: number
   quantity: number
   expectedTicketPrice: string
+  expectedVenue?: string
+  expectedStartsAt?: string
 }
 
 export interface PendingPurchaseSummary {
   eventId: number
   quantity: number
   normalizedExpectedPrice: string
+  expectedVenue: string
+  expectedStartsAt: string
+  normalizedExpectedStartsAt: string
 }
 
 export interface BookingIdempotencyController {
@@ -31,6 +36,9 @@ interface PendingPurchaseKeyRecord {
   eventId: number
   quantity: number
   normalizedExpectedPrice: string
+  expectedVenue: string
+  expectedStartsAt: string
+  normalizedExpectedStartsAt: string
   key: string
 }
 
@@ -68,6 +76,18 @@ export function normalizePurchaseExpectedPrice(ticketPrice: string | number): st
     return formatMinorUnitsToDecimal(minorUnits)
   }
   return formatDecimalPrice(ticketPrice)
+}
+
+/**
+ * Normalizes an ISO-8601 start timestamp into canonical UTC form for equivalent schedule matching.
+ */
+export function normalizePurchaseStartsAt(startsAt: string): string {
+  const trimmed = startsAt.trim()
+  if (trimmed === '') {
+    return ''
+  }
+  const parsedMs = Date.parse(trimmed)
+  return Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : trimmed
 }
 
 /**
@@ -119,6 +139,9 @@ export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotency
       }
 
       const normalizedExpectedPrice = normalizePurchaseExpectedPrice(intent.expectedTicketPrice)
+      const expectedVenue = intent.expectedVenue ?? ''
+      const expectedStartsAt = intent.expectedStartsAt ?? ''
+      const normalizedExpectedStartsAt = normalizePurchaseStartsAt(expectedStartsAt)
       const existing = pendingKeyRef.current
 
       if (
@@ -126,7 +149,9 @@ export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotency
         existing.sessionKey === sessionKey &&
         existing.eventId === intent.eventId &&
         existing.quantity === intent.quantity &&
-        existing.normalizedExpectedPrice === normalizedExpectedPrice
+        existing.normalizedExpectedPrice === normalizedExpectedPrice &&
+        existing.expectedVenue === expectedVenue &&
+        existing.normalizedExpectedStartsAt === normalizedExpectedStartsAt
       ) {
         return existing.key
       }
@@ -137,6 +162,9 @@ export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotency
         eventId: intent.eventId,
         quantity: intent.quantity,
         normalizedExpectedPrice,
+        expectedVenue,
+        expectedStartsAt,
+        normalizedExpectedStartsAt,
         key: nextKey,
       }
       return nextKey
@@ -161,6 +189,9 @@ export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotency
         eventId: existing.eventId,
         quantity: existing.quantity,
         normalizedExpectedPrice: existing.normalizedExpectedPrice,
+        expectedVenue: existing.expectedVenue,
+        expectedStartsAt: existing.expectedStartsAt,
+        normalizedExpectedStartsAt: existing.normalizedExpectedStartsAt,
       }
     },
     [sessionKey],

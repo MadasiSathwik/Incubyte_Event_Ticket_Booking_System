@@ -268,7 +268,8 @@ test('1. sends a nonempty Idempotency-Key header within backend limit alongside 
 })
 
 test('2. preserves the existing JSON booking payload including tickets and expected_ticket_price', async () => {
-  const fetchMock = mockIdempotentBookingFetch()
+  const initialEvents = [makeDefaultEvents()[0]]
+  const fetchMock = mockIdempotentBookingFetch({ initialEvents })
 
   try {
     render(<App />)
@@ -287,6 +288,8 @@ test('2. preserves the existing JSON booking payload including tickets and expec
     expect(JSON.parse(String(bookOptions?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '249.50',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
 
     const confirmation = await screen.findByRole('status')
@@ -422,7 +425,9 @@ test('5. completed booking followed by a new intentional purchase generates a di
 })
 
 test('6. changing ticket quantity before resubmission generates a new Idempotency-Key', async () => {
+  const initialEvents = [makeDefaultEvents()[0]]
   const fetchMock = mockIdempotentBookingFetch({
+    initialEvents,
     onBook: ({ callIndex }) => {
       if (callIndex === 1) {
         return new Response(JSON.stringify({ detail: 'Service unavailable' }), {
@@ -461,10 +466,14 @@ test('6. changing ticket quantity before resubmission generates a new Idempotenc
     expect(JSON.parse(String(firstCall[1]?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '249.50',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
     expect(JSON.parse(String(secondCall[1]?.body))).toEqual({
       tickets: 3,
       expected_ticket_price: '249.50',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
 
     const firstKey = expectValidIdempotencyKey(firstCall)
@@ -527,7 +536,9 @@ test('7. booking a different event generates a different Idempotency-Key', async
 })
 
 test('8. price change stops automatic retry and explicit confirmation submits a new Idempotency-Key with revised expected_ticket_price', async () => {
+  const initialEvents = [makeDefaultEvents()[0]]
   const fetchMock = mockIdempotentBookingFetch({
+    initialEvents,
     onBook: ({ body, events, setEvents }) => {
       if (body.expected_ticket_price === '399.00') {
         return new Response(JSON.stringify({ id: 73 }), {
@@ -568,10 +579,14 @@ test('8. price change stops automatic retry and explicit confirmation submits a 
     expect(JSON.parse(String(firstCall[1]?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '249.50',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
     expect(JSON.parse(String(confirmCall[1]?.body))).toEqual({
       tickets: 2,
       expected_ticket_price: '399.00',
+      expected_venue: initialEvents[0].venue,
+      expected_starts_at: initialEvents[0].starts_at,
     })
 
     const staleKey = expectValidIdempotencyKey(firstCall)
