@@ -1,10 +1,10 @@
-import os
 import sqlite3
 import sys
 from calendar import SATURDAY
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta, timezone
 
+from backend.database import get_database_path
 from backend.event_schema import event_write_transaction
 from backend.main import EventCreateRequest
 
@@ -156,7 +156,7 @@ def _insert_catalogue(database_path: str, events: list[EventCreateRequest]) -> i
 
 
 def main() -> int:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
+    database_path = get_database_path()
     try:
         events = _generate_catalogue(datetime.now(UTC))
         created = _insert_catalogue(database_path, events)

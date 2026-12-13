@@ -3,6 +3,8 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 
+from backend.database import connect_database
+
 
 _CREATE_EVENTS_TABLE = """CREATE TABLE events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,9 +114,9 @@ def _ensure_events_schema(connection: sqlite3.Connection, *, create_if_missing: 
 
 @contextmanager
 def event_write_transaction(
-    database_path: str, *, create_if_missing: bool = False
+    database_path: str | None = None, *, create_if_missing: bool = False
 ) -> Iterator[sqlite3.Connection]:
-    with closing(sqlite3.connect(database_path)) as connection:
+    with closing(connect_database(database_path)) as connection:
         _ensure_events_schema(connection, create_if_missing=create_if_missing)
         with connection:
             connection.execute("BEGIN IMMEDIATE")

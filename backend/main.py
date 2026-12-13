@@ -1,4 +1,3 @@
-import os
 import re
 import sqlite3
 from contextlib import closing
@@ -33,6 +32,7 @@ from backend.booking_idempotency import (
     hash_idempotency_key,
     record_booking_result,
 )
+from backend.database import connect_database, is_sqlite_contention
 from backend.event_schema import booking_opens_at_column, event_write_transaction
 
 
@@ -204,8 +204,7 @@ def _user_columns(connection: sqlite3.Connection) -> set[str]:
 
 
 def _get_user_role(email: str) -> str | None:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
+    with closing(connect_database()) as connection:
         columns = _user_columns(connection)
         if not columns:
             return None
@@ -279,8 +278,7 @@ def _require_active_session_email(connection: sqlite3.Connection, token_hash: st
 
 
 def require_session_email(token_hash: Annotated[str, Depends(_require_session_token_hash)]) -> str:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
+    with closing(connect_database()) as connection:
         return _require_active_session_email(connection, token_hash)
 
 
@@ -306,10 +304,9 @@ class EmailAlreadyRegisteredError(Exception):
 
 
 def create_account(registration: RegistrationRequest, *, role: Literal["user", "admin"]) -> None:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     password_hash = PasswordHasher().hash(registration.password)
 
-    with closing(sqlite3.connect(database_path)) as connection, connection:
+    with closing(connect_database()) as connection, connection:
         # Keep concurrent registrations from attempting the same schema upgrade.
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
@@ -351,8 +348,7 @@ def register(registration: RegistrationRequest) -> dict[str, str]:
 
 @app.post("/api/auth/login")
 def login(credentials: LoginRequest, response: Response) -> dict[str, str]:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
+    with closing(connect_database()) as connection, connection:
         user = None
         if "password_hash" in _user_columns(connection):
             user = connection.execute(
@@ -387,13 +383,24 @@ def login(credentials: LoginRequest, response: Response) -> dict[str, str]:
 
 @app.post("/api/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(token_hash: Annotated[str, Depends(_require_session_token_hash)]) -> Response:
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
+    with closing(connect_database()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         _require_active_session_email(connection, token_hash)
         connection.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@app.exception_handler(sqlite3.OperationalError)
+async def handle_sqlite_operational_error(_request: Request, error: sqlite3.OperationalError) -> Response:
+    if not is_sqlite_contention(error):
+        raise error
+
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Service temporarily busy. Please try again."},
+        headers={"Retry-After": "1"},
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -476,8 +483,7 @@ def _list_upcoming_events(
     now = datetime.now(UTC)
     starts_from = datetime.combine(date_from, time.min, UTC).isoformat() if date_from else None
     starts_through = datetime.combine(date_to, time.max, UTC).isoformat() if date_to else None
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
+    with closing(connect_database()) as connection:
         connection.execute("BEGIN")
         if not _table_exists(connection, "events"):
             return []
@@ -573,8 +579,7 @@ def create_event(
 ) -> dict[str, int | str]:
     booking_opens_at = event.booking_opens_at
     _validate_release_before_start(booking_opens_at, event.starts_at)
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with event_write_transaction(database_path, create_if_missing=True) as connection:
+    with event_write_transaction(create_if_missing=True) as connection:
         created_event = connection.execute(
             """INSERT INTO events (
                 event_code, name, venue, category, starts_at, ticket_price_minor_units, seats_available, booking_opens_at
@@ -608,8 +613,7 @@ def update_event(
     if not 1 <= event_id <= SQLITE_MAX_INTEGER:
         raise event_not_found
 
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with event_write_transaction(database_path) as connection:
+    with event_write_transaction() as connection:
         if not _table_exists(connection, "events"):
             raise event_not_found
 
@@ -678,8 +682,7 @@ def delete_event(event_id: int, _email: Annotated[str, Depends(require_admin)]) 
     if not 1 <= event_id <= SQLITE_MAX_INTEGER:
         raise event_not_found
 
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with event_write_transaction(database_path) as connection:
+    with event_write_transaction() as connection:
         if not _table_exists(connection, "events"):
             raise event_not_found
 
@@ -710,8 +713,7 @@ def add_event_seats(
     if not 1 <= event_id <= SQLITE_MAX_INTEGER:
         raise event_not_found
 
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
+    with closing(connect_database()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         if not _table_exists(connection, "events"):
             raise event_not_found
@@ -757,8 +759,7 @@ def book_event(
     expected_price_minor_units = _price_in_minor_units(expected_price) if expected_price is not None else None
     fingerprint = (event_id, booking.tickets, expected_price_minor_units)
 
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
+    with closing(connect_database()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         if key_hash is not None:
             original_booking_id = find_booking_replay(connection, customer_email, key_hash, fingerprint)
@@ -848,8 +849,7 @@ def list_my_bookings(
     include_event: bool = False,
 ) -> list[CustomerBookingDetails | BookingListItem]:
     response.headers.update(AUTH_NO_STORE)
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
+    with closing(connect_database()) as connection:
         if not _table_exists(connection, "bookings") or (include_event and not _table_exists(connection, "events")):
             return []
 
@@ -887,8 +887,7 @@ def list_admin_bookings(
     response: Response, _email: Annotated[str, Depends(require_admin)]
 ) -> list[AdminBookingListItem]:
     response.headers.update(AUTH_NO_STORE)
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection:
+    with closing(connect_database()) as connection:
         if not _table_exists(connection, "bookings") or not _table_exists(connection, "events"):
             return []
 
@@ -930,8 +929,7 @@ def cancel_booking(
     if not 1 <= booking_id <= SQLITE_MAX_INTEGER:
         raise booking_not_found
 
-    database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
-    with closing(sqlite3.connect(database_path)) as connection, connection:
+    with closing(connect_database()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         if not _table_exists(connection, "bookings") or not _table_exists(connection, "events"):
             raise booking_not_found
