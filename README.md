@@ -244,6 +244,25 @@ Personal identifiers have been masked in the screenshots to protect user privacy
 | OpenAI Codex | Backend development, regression testing, SQLite reliability, reproducible setup, CI, and audits. |
 | Gemini through Antigravity | Frontend implementation, UI design, artwork, component tests, and interaction fixes. |
 
+## ChatGPT – Prompt Framing and Development Guidance
+
+I primarily used ChatGPT to structure and refine my prompts
+before providing them to Codex and Gemini Antigravity.
+
+My usage included:
+
+- Converting my requirements into clear English instructions.
+- Structuring prompts around Red, Green and Refactor phases.
+- Clarifying assessment requirements.
+- Reviewing implementation and test results.
+- Discussing debugging approaches and edge cases.
+- Framing Git commit messages.
+- Improving documentation and submission preparation.
+
+The implementation was carried out using Codex and Gemini
+Antigravity, with iterative testing and review throughout
+the development process.
+
 Suggestions were evaluated using repository inspection, Red/Green regressions, disposable SQLite probes, browser checks, and CI results. The [test report](docs/TEST_REPORT.md) records which checks passed and which still need confirmation.
 
 - The early authentication implementation used validation responses that could echo a submitted password. Credential regressions (`68c3f9f`) established the failure and the redaction fix (`be17c89`) corrected it.
