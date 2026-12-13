@@ -36,6 +36,7 @@ interface BookingDrawerProps {
   quantityInput: string
   isPending: boolean
   errorMessage: string | null
+  storageWarning?: boolean
   onQuantityChange: (eventId: number, value: string) => void
   onClose: () => void
   onSubmit: (event: UpcomingEvent) => void
@@ -51,6 +52,7 @@ export default function BookingDrawer({
   quantityInput,
   isPending,
   errorMessage,
+  storageWarning = false,
   onQuantityChange,
   onClose,
   onSubmit,
@@ -323,6 +325,16 @@ export default function BookingDrawer({
                   : availability.isScheduled
                     ? 'Coming Soon — ticket sales have not opened yet.'
                     : 'Sold out — no seats remaining.'}
+              </p>
+            )}
+
+            {storageWarning && (
+              <p
+                role="note"
+                className="rounded-xl border border-[#FB923C]/35 bg-[#FB923C]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#FED7AA]"
+              >
+                Browser storage is unavailable in this session. Avoid refreshing until your booking
+                is confirmed.
               </p>
             )}
 

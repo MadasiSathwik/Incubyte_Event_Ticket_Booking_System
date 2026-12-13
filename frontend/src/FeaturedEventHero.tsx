@@ -17,16 +17,18 @@ interface FeaturedEventHeroProps {
   onSelectSlide?: (index: number) => void
 }
 
+const heroDateChipFormatter = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+})
+
 function formatDateChip(isoDateTime: string): string | null {
   const parsed = new Date(isoDateTime)
   if (Number.isNaN(parsed.getTime())) {
     return null
   }
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(parsed)
+  return heroDateChipFormatter.format(parsed)
 }
 
 function formatSeatsLabel(seatsAvailable: number): string {

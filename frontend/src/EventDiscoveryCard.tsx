@@ -13,15 +13,17 @@ interface EventDiscoveryCardProps {
   onBookNow: (event: UpcomingEvent, triggerElement: HTMLElement | null) => void
 }
 
+const cardDateBadgeFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+})
+
 function formatCardDateBadge(isoDateTime: string): string | null {
   const parsed = new Date(isoDateTime)
   if (Number.isNaN(parsed.getTime())) {
     return null
   }
-  return new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-  }).format(parsed)
+  return cardDateBadgeFormatter.format(parsed)
 }
 
 function formatSeatsLabel(seatsAvailable: number): string {

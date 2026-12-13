@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  clearCustomerRecoveryStorage,
+  loadCustomerRecoveryRecords,
+  normalizeRecoveryCustomerEmail,
+  type PersistedBookingRecoveryRecord,
+  removeCustomerRecoveryRecord,
+  upsertCustomerRecoveryRecord,
+} from './bookingRecoveryStorage'
 import {
   formatDecimalPrice,
   formatMinorUnitsToDecimal,
@@ -14,6 +22,9 @@ export interface BookingPurchaseIntent {
   expectedTicketPrice: string
   expectedVenue?: string
   expectedStartsAt?: string
+  eventName?: string
+  eventCategory?: string
+  eventCode?: string
 }
 
 export interface PendingPurchaseSummary {
@@ -25,21 +36,23 @@ export interface PendingPurchaseSummary {
   normalizedExpectedStartsAt: string
 }
 
+export interface ClearIdempotencyKeyOptions {
+  onlyIfInFlight?: boolean
+}
+
 export interface BookingIdempotencyController {
   getOrCreateIdempotencyKey: (intent: BookingPurchaseIntent) => string
   getPendingPurchase: (eventId: number) => PendingPurchaseSummary | null
-  clearIdempotencyKey: (expectedKey?: string) => void
+  clearIdempotencyKey: (expectedKey?: string, options?: ClearIdempotencyKeyOptions) => void
+  markIdempotencyKeyAmbiguous?: (expectedKey: string) => void
+  pendingRecoveries?: PersistedBookingRecoveryRecord[]
+  storageUnavailable?: boolean
 }
 
-interface PendingPurchaseKeyRecord {
+interface PendingPurchaseKeyRecord extends PersistedBookingRecoveryRecord {
   sessionKey: string
-  eventId: number
-  quantity: number
   normalizedExpectedPrice: string
-  expectedVenue: string
-  expectedStartsAt: string
   normalizedExpectedStartsAt: string
-  key: string
 }
 
 /**
@@ -112,29 +125,155 @@ export function isIdempotencyKeyConflictDetail(detail: string): boolean {
   return /idempotency[-_\s]?key/i.test(detail)
 }
 
-/**
- * Stores an in-memory per-session pending booking key, reusing it across unchanged manual retries
- * and generating a new key whenever session, event, quantity, or normalized price changes.
- */
-export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotencyController {
-  const pendingKeyRef = useRef<PendingPurchaseKeyRecord | null>(null)
+function toInternalRecord(
+  sessionKey: string,
+  persisted: PersistedBookingRecoveryRecord,
+): PendingPurchaseKeyRecord {
+  return {
+    ...persisted,
+    sessionKey,
+    normalizedExpectedPrice: normalizePurchaseExpectedPrice(persisted.expectedTicketPrice),
+    normalizedExpectedStartsAt: normalizePurchaseStartsAt(persisted.expectedStartsAt),
+  }
+}
 
-  const clearIdempotencyKey = useCallback((expectedKey?: string) => {
-    if (expectedKey === undefined || pendingKeyRef.current?.key === expectedKey) {
-      pendingKeyRef.current = null
-    }
+function toPersistedRecord(record: PendingPurchaseKeyRecord): PersistedBookingRecoveryRecord {
+  return {
+    customerEmail: record.customerEmail,
+    idempotencyKey: record.idempotencyKey,
+    eventId: record.eventId,
+    eventName: record.eventName,
+    eventCategory: record.eventCategory,
+    eventCode: record.eventCode,
+    quantity: record.quantity,
+    expectedTicketPrice: record.expectedTicketPrice,
+    expectedVenue: record.expectedVenue,
+    expectedStartsAt: record.expectedStartsAt,
+    createdAt: record.createdAt,
+    outcomeStatus: record.outcomeStatus,
+  }
+}
+
+/**
+ * Stores pending booking attempts per verified customer session with sessionStorage persistence
+ * for ambiguous network failures across refreshes and an automatic in-memory fallback.
+ */
+export function useBookingIdempotencyKey(
+  sessionKey: string,
+  customerEmail = '',
+): BookingIdempotencyController {
+  const normalizedCustomerEmail = normalizeRecoveryCustomerEmail(customerEmail)
+  const sessionKeyRef = useRef(sessionKey)
+  const normalizedCustomerEmailRef = useRef(normalizedCustomerEmail)
+  sessionKeyRef.current = sessionKey
+  normalizedCustomerEmailRef.current = normalizedCustomerEmail
+
+  const pendingRecordsRef = useRef<PendingPurchaseKeyRecord[]>([])
+  const [pendingRecoveries, setPendingRecoveries] = useState<PersistedBookingRecoveryRecord[]>([])
+  const [storageUnavailable, setStorageUnavailable] = useState(false)
+
+  const syncPublishedRecoveries = useCallback((records: PendingPurchaseKeyRecord[]) => {
+    setPendingRecoveries(
+      records
+        .filter((record) => record.outcomeStatus === 'ambiguous')
+        .map(toPersistedRecord),
+    )
   }, [])
 
   useEffect(() => {
-    pendingKeyRef.current = null
-    return () => {
-      pendingKeyRef.current = null
+    if (sessionKey === '') {
+      pendingRecordsRef.current = []
+      setPendingRecoveries([])
+      setStorageUnavailable(false)
+      return
     }
-  }, [sessionKey])
+
+    if (normalizedCustomerEmail === '') {
+      pendingRecordsRef.current = []
+      setPendingRecoveries([])
+      return
+    }
+
+    const loaded = loadCustomerRecoveryRecords(normalizedCustomerEmail)
+    const internalRecords = loaded.records.map((record) => toInternalRecord(sessionKey, record))
+    pendingRecordsRef.current = internalRecords
+    syncPublishedRecoveries(internalRecords)
+    setStorageUnavailable(loaded.storageUnavailable)
+
+    return () => {
+      pendingRecordsRef.current = []
+    }
+  }, [normalizedCustomerEmail, sessionKey, syncPublishedRecoveries])
+
+  const clearIdempotencyKey = useCallback(
+    (expectedKey?: string, options?: ClearIdempotencyKeyOptions) => {
+      if (expectedKey === undefined) {
+        pendingRecordsRef.current = []
+        setPendingRecoveries([])
+        return
+      }
+
+      const onlyIfInFlight = options?.onlyIfInFlight === true
+      const targetRecord =
+        pendingRecordsRef.current.find((record) => record.idempotencyKey === expectedKey) ?? null
+      if (onlyIfInFlight && targetRecord?.outcomeStatus === 'ambiguous') {
+        return
+      }
+
+      const nextRecords = pendingRecordsRef.current.filter(
+        (record) => record.idempotencyKey !== expectedKey,
+      )
+      pendingRecordsRef.current = nextRecords
+      syncPublishedRecoveries(nextRecords)
+
+      const activeCustomerEmail = normalizedCustomerEmailRef.current
+      if (activeCustomerEmail !== '') {
+        const result = removeCustomerRecoveryRecord(activeCustomerEmail, expectedKey)
+        if (result.storageUnavailable) {
+          setStorageUnavailable(true)
+        }
+      }
+    },
+    [syncPublishedRecoveries],
+  )
+
+  const markIdempotencyKeyAmbiguous = useCallback(
+    (expectedKey: string) => {
+      let targetRecord: PendingPurchaseKeyRecord | null = null
+      const nextRecords = pendingRecordsRef.current.map((record) => {
+        if (record.idempotencyKey !== expectedKey) {
+          return record
+        }
+        const updated: PendingPurchaseKeyRecord = {
+          ...record,
+          outcomeStatus: 'ambiguous',
+        }
+        targetRecord = updated
+        return updated
+      })
+
+      pendingRecordsRef.current = nextRecords
+      syncPublishedRecoveries(nextRecords)
+
+      const activeCustomerEmail = normalizedCustomerEmailRef.current
+      if (targetRecord !== null && activeCustomerEmail !== '') {
+        const result = upsertCustomerRecoveryRecord(
+          activeCustomerEmail,
+          toPersistedRecord(targetRecord),
+        )
+        if (result.storageUnavailable) {
+          setStorageUnavailable(true)
+        }
+      }
+    },
+    [syncPublishedRecoveries],
+  )
 
   const getOrCreateIdempotencyKey = useCallback(
     (intent: BookingPurchaseIntent): string => {
-      if (sessionKey.length === 0) {
+      const activeSessionKey = sessionKeyRef.current
+      const activeCustomerEmail = normalizedCustomerEmailRef.current
+      if (activeSessionKey.length === 0) {
         return generateIdempotencyKey()
       }
 
@@ -142,65 +281,87 @@ export function useBookingIdempotencyKey(sessionKey: string): BookingIdempotency
       const expectedVenue = intent.expectedVenue ?? ''
       const expectedStartsAt = intent.expectedStartsAt ?? ''
       const normalizedExpectedStartsAt = normalizePurchaseStartsAt(expectedStartsAt)
-      const existing = pendingKeyRef.current
 
-      if (
-        existing !== null &&
-        existing.sessionKey === sessionKey &&
-        existing.eventId === intent.eventId &&
-        existing.quantity === intent.quantity &&
-        existing.normalizedExpectedPrice === normalizedExpectedPrice &&
-        existing.expectedVenue === expectedVenue &&
-        existing.normalizedExpectedStartsAt === normalizedExpectedStartsAt
-      ) {
-        return existing.key
+      const existingMatch = pendingRecordsRef.current.find(
+        (record) =>
+          record.sessionKey === activeSessionKey &&
+          record.eventId === intent.eventId &&
+          record.quantity === intent.quantity &&
+          record.normalizedExpectedPrice === normalizedExpectedPrice &&
+          record.expectedVenue === expectedVenue &&
+          record.normalizedExpectedStartsAt === normalizedExpectedStartsAt,
+      )
+
+      if (existingMatch !== undefined) {
+        return existingMatch.idempotencyKey
       }
 
       const nextKey = generateIdempotencyKey()
-      pendingKeyRef.current = {
-        sessionKey,
+      const newRecord: PendingPurchaseKeyRecord = {
+        sessionKey: activeSessionKey,
+        customerEmail: activeCustomerEmail,
+        idempotencyKey: nextKey,
         eventId: intent.eventId,
+        eventName: intent.eventName ?? `Event #${intent.eventId}`,
+        eventCategory: intent.eventCategory ?? '',
+        eventCode: intent.eventCode ?? '',
         quantity: intent.quantity,
+        expectedTicketPrice: normalizedExpectedPrice,
         normalizedExpectedPrice,
         expectedVenue,
         expectedStartsAt,
         normalizedExpectedStartsAt,
-        key: nextKey,
+        createdAt: new Date().toISOString(),
+        outcomeStatus: 'in_flight',
       }
+
+      const nextRecords = [...pendingRecordsRef.current, newRecord]
+      pendingRecordsRef.current = nextRecords
+      syncPublishedRecoveries(nextRecords)
+
+      if (activeCustomerEmail !== '') {
+        const result = upsertCustomerRecoveryRecord(
+          activeCustomerEmail,
+          toPersistedRecord(newRecord),
+        )
+        setStorageUnavailable(result.storageUnavailable)
+      }
+
       return nextKey
     },
-    [sessionKey],
+    [syncPublishedRecoveries],
   )
 
-  const getPendingPurchase = useCallback(
-    (eventId: number): PendingPurchaseSummary | null => {
-      if (sessionKey.length === 0) {
-        return null
+  const getPendingPurchase = useCallback((eventId: number): PendingPurchaseSummary | null => {
+    const activeSessionKey = sessionKeyRef.current
+    if (activeSessionKey.length === 0) {
+      return null
+    }
+    for (let index = pendingRecordsRef.current.length - 1; index >= 0; index -= 1) {
+      const record = pendingRecordsRef.current[index]
+      if (record.sessionKey === activeSessionKey && record.eventId === eventId) {
+        return {
+          eventId: record.eventId,
+          quantity: record.quantity,
+          normalizedExpectedPrice: record.normalizedExpectedPrice,
+          expectedVenue: record.expectedVenue,
+          expectedStartsAt: record.expectedStartsAt,
+          normalizedExpectedStartsAt: record.normalizedExpectedStartsAt,
+        }
       }
-      const existing = pendingKeyRef.current
-      if (
-        existing === null ||
-        existing.sessionKey !== sessionKey ||
-        existing.eventId !== eventId
-      ) {
-        return null
-      }
-      return {
-        eventId: existing.eventId,
-        quantity: existing.quantity,
-        normalizedExpectedPrice: existing.normalizedExpectedPrice,
-        expectedVenue: existing.expectedVenue,
-        expectedStartsAt: existing.expectedStartsAt,
-        normalizedExpectedStartsAt: existing.normalizedExpectedStartsAt,
-      }
-    },
-    [sessionKey],
-  )
+    }
+    return null
+  }, [])
 
   return {
     getOrCreateIdempotencyKey,
     getPendingPurchase,
     clearIdempotencyKey,
+    markIdempotencyKeyAmbiguous,
+    pendingRecoveries,
+    storageUnavailable,
   }
 }
+
+export { clearCustomerRecoveryStorage }
 

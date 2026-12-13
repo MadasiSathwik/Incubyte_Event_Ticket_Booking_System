@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import BookingDrawer, { parseTicketQuantity } from './BookingDrawer'
+import BookingRecoveryBanner from './BookingRecoveryBanner'
 import EventDiscoveryCard from './EventDiscoveryCard'
 import EventSearchControls, { type EventSearchFilters } from './EventSearchControls'
 import FeaturedEventHero from './FeaturedEventHero'
@@ -14,6 +15,7 @@ import {
   normalizePurchaseStartsAt,
   useBookingIdempotencyKey,
 } from './bookingIdempotency'
+import { type PersistedBookingRecoveryRecord } from './bookingRecoveryStorage'
 import {
   getCustomerEventAvailability,
   isReleaseNotOpenConflictDetail,
@@ -40,6 +42,7 @@ interface UpcomingEventsDashboardProps {
   accessToken: string
   bookingIdempotency?: BookingIdempotencyController
   onUnauthorized: () => void
+  onOpenMyBookings?: () => void
 }
 
 type EventsLoadState =
@@ -230,6 +233,7 @@ export default function UpcomingEventsDashboard({
   accessToken,
   bookingIdempotency: externalBookingIdempotency,
   onUnauthorized,
+  onOpenMyBookings,
 }: UpcomingEventsDashboardProps) {
   const [filterInputs, setFilterInputs] = useState<EventSearchFilters>(EMPTY_FILTERS)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -249,6 +253,8 @@ export default function UpcomingEventsDashboard({
   const [priceChangePrompt, setPriceChangePrompt] = useState<BookingChangePrompt | null>(null)
   const [priceDialogError, setPriceDialogError] = useState<string | null>(null)
   const [isConfirmingPriceChange, setIsConfirmingPriceChange] = useState(false)
+  const [retryingRecoveryKey, setRetryingRecoveryKey] = useState<string | null>(null)
+  const [recoveryErrors, setRecoveryErrors] = useState<Record<string, string>>({})
   const [fetchSettledCount, setFetchSettledCount] = useState(0)
   const [userActionGeneration, setUserActionGeneration] = useState(0)
 
@@ -261,8 +267,15 @@ export default function UpcomingEventsDashboard({
   const localBookingIdempotency = useBookingIdempotencyKey(
     externalBookingIdempotency === undefined ? accessToken : '',
   )
-  const { getOrCreateIdempotencyKey, getPendingPurchase, clearIdempotencyKey } =
-    externalBookingIdempotency ?? localBookingIdempotency
+  const activeIdempotencyController = externalBookingIdempotency ?? localBookingIdempotency
+  const {
+    getOrCreateIdempotencyKey,
+    getPendingPurchase,
+    clearIdempotencyKey,
+    markIdempotencyKeyAmbiguous,
+    pendingRecoveries = [],
+    storageUnavailable = false,
+  } = activeIdempotencyController
 
   useEffect(() => {
     isMountedRef.current = true
@@ -279,6 +292,8 @@ export default function UpcomingEventsDashboard({
     setPriceDialogError(null)
     setPendingBookingEventId(null)
     setIsConfirmingPriceChange(false)
+    setRetryingRecoveryKey(null)
+    setRecoveryErrors({})
     setBookingConfirmation(null)
     setUserActionGeneration((prev) => prev + 1)
     bookTriggerRef.current = null
@@ -478,8 +493,24 @@ export default function UpcomingEventsDashboard({
     })
   }
 
-  function reportBookingFailure(eventId: number, message: string, isVisibleInList: boolean) {
-    if (isVisibleInList) {
+  function clearRecoveryError(key: string) {
+    setRecoveryErrors((prev) => {
+      if (!(key in prev)) {
+        return prev
+      }
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
+  function reportBookingFailure(
+    eventId: number,
+    message: string,
+    isVisibleInList: boolean,
+    forceDashboardAlert = false,
+  ) {
+    if (isVisibleInList && !forceDashboardAlert) {
       setDashboardBookingAlert(null)
       setCardBookingError(eventId, message)
       return
@@ -717,6 +748,43 @@ export default function UpcomingEventsDashboard({
     })
   }
 
+  function expireBookingSession(idempotencyKey: string, preserveAmbiguousRecovery: boolean) {
+    if (idempotencyKey !== '') {
+      clearIdempotencyKey(
+        idempotencyKey,
+        preserveAmbiguousRecovery ? { onlyIfInFlight: true } : undefined,
+      )
+    }
+    setDrawerEventSnapshot(null)
+    setPriceChangePrompt(null)
+    setPriceDialogError(null)
+    bookTriggerRef.current = null
+    onUnauthorized()
+  }
+
+  function routeBookingError(options: {
+    isFromRecoveryBanner: boolean
+    fromPriceDialog: boolean
+    eventId: number
+    idempotencyKey: string
+    message: string
+    showInRecoveryBanner?: boolean
+  }) {
+    if (
+      options.isFromRecoveryBanner &&
+      options.showInRecoveryBanner !== false &&
+      options.idempotencyKey !== ''
+    ) {
+      setRecoveryErrors((prev) => ({ ...prev, [options.idempotencyKey]: options.message }))
+    } else if (options.isFromRecoveryBanner) {
+      setDashboardBookingAlert(options.message)
+    } else if (options.fromPriceDialog) {
+      setPriceDialogError(options.message)
+    } else {
+      setCardBookingError(options.eventId, options.message)
+    }
+  }
+
   async function submitBookingRequest(options: {
     targetEvent: UpcomingEvent
     quantity: number
@@ -724,18 +792,26 @@ export default function UpcomingEventsDashboard({
     expectedVenue: string
     expectedStartsAt: string
     fromPriceDialog: boolean
+    explicitRecoveryKey?: string
   }) {
     if (bookingInFlightRef.current) {
       return
     }
 
+    const isFromRecoveryBanner = options.explicitRecoveryKey !== undefined
     const sessionEpoch = bookingSessionEpochRef.current
     const isCurrentBookingSession = () =>
       isMountedRef.current && bookingSessionEpochRef.current === sessionEpoch
 
     const filtersSnapshot = activeRequest.filters
     bookingInFlightRef.current = true
-    if (options.fromPriceDialog) {
+    if (isFromRecoveryBanner) {
+      setRetryingRecoveryKey(options.explicitRecoveryKey ?? null)
+      if (options.explicitRecoveryKey !== undefined) {
+        clearRecoveryError(options.explicitRecoveryKey)
+      }
+      setDashboardBookingAlert(null)
+    } else if (options.fromPriceDialog) {
       setIsConfirmingPriceChange(true)
       setPriceDialogError(null)
     } else {
@@ -744,14 +820,20 @@ export default function UpcomingEventsDashboard({
       setDashboardBookingAlert(null)
     }
 
+    let idempotencyKey = options.explicitRecoveryKey ?? ''
     try {
-      const idempotencyKey = getOrCreateIdempotencyKey({
-        eventId: options.targetEvent.id,
-        quantity: options.quantity,
-        expectedTicketPrice: options.expectedPrice,
-        expectedVenue: options.expectedVenue,
-        expectedStartsAt: options.expectedStartsAt,
-      })
+      if (idempotencyKey === '') {
+        idempotencyKey = getOrCreateIdempotencyKey({
+          eventId: options.targetEvent.id,
+          quantity: options.quantity,
+          expectedTicketPrice: options.expectedPrice,
+          expectedVenue: options.expectedVenue,
+          expectedStartsAt: options.expectedStartsAt,
+          eventName: options.targetEvent.name,
+          eventCategory: options.targetEvent.category,
+          eventCode: options.targetEvent.event_code,
+        })
+      }
 
       const response = await fetch(`/api/events/${options.targetEvent.id}/book`, {
         method: 'POST',
@@ -773,12 +855,7 @@ export default function UpcomingEventsDashboard({
       }
 
       if (response.status === 401) {
-        clearIdempotencyKey(idempotencyKey)
-        setDrawerEventSnapshot(null)
-        setPriceChangePrompt(null)
-        setPriceDialogError(null)
-        bookTriggerRef.current = null
-        onUnauthorized()
+        expireBookingSession(idempotencyKey, true)
         return
       }
 
@@ -795,6 +872,7 @@ export default function UpcomingEventsDashboard({
 
       if (response.status === 409) {
         clearIdempotencyKey(idempotencyKey)
+        clearRecoveryError(idempotencyKey)
         const conflictDetail =
           typeof payload?.detail === 'string' && payload.detail.trim().length > 0
             ? payload.detail.trim()
@@ -826,12 +904,7 @@ export default function UpcomingEventsDashboard({
           return
         }
         if (refreshResult.status === 'unauthorized') {
-          clearIdempotencyKey(idempotencyKey)
-          setDrawerEventSnapshot(null)
-          setPriceChangePrompt(null)
-          setPriceDialogError(null)
-          bookTriggerRef.current = null
-          onUnauthorized()
+          expireBookingSession(idempotencyKey, false)
           return
         }
 
@@ -852,6 +925,7 @@ export default function UpcomingEventsDashboard({
         if (
           !isReleaseNotOpen &&
           !options.fromPriceDialog &&
+          !isFromRecoveryBanner &&
           refreshedMatch !== null &&
           refreshedAvailability?.canBook === true
         ) {
@@ -863,12 +937,18 @@ export default function UpcomingEventsDashboard({
         const failureMessage = isKeyConflict
           ? `${conflictDetail}. Check My Bookings before submitting a new request.`
           : conflictDetail
-        reportBookingFailure(options.targetEvent.id, failureMessage, isVisibleInList)
+        reportBookingFailure(
+          options.targetEvent.id,
+          failureMessage,
+          isVisibleInList,
+          isFromRecoveryBanner,
+        )
         return
       }
 
       if (response.status === 404) {
         clearIdempotencyKey(idempotencyKey)
+        clearRecoveryError(idempotencyKey)
         const notFoundDetail =
           typeof payload?.detail === 'string' && payload.detail.trim().length > 0
             ? payload.detail.trim()
@@ -879,12 +959,7 @@ export default function UpcomingEventsDashboard({
           return
         }
         if (refreshResult.status === 'unauthorized') {
-          clearIdempotencyKey(idempotencyKey)
-          setDrawerEventSnapshot(null)
-          setPriceChangePrompt(null)
-          setPriceDialogError(null)
-          bookTriggerRef.current = null
-          onUnauthorized()
+          expireBookingSession(idempotencyKey, false)
           return
         }
 
@@ -895,34 +970,48 @@ export default function UpcomingEventsDashboard({
         setDrawerEventSnapshot(null)
         setPriceChangePrompt(null)
         setPriceDialogError(null)
-        reportBookingFailure(options.targetEvent.id, notFoundDetail, isVisibleInList)
+        reportBookingFailure(
+          options.targetEvent.id,
+          notFoundDetail,
+          isVisibleInList,
+          isFromRecoveryBanner,
+        )
         return
       }
 
       if (response.status !== 201) {
-        if (!isAmbiguousBookingOutcomeStatus(response.status) && response.status < 500) {
-          clearIdempotencyKey(idempotencyKey)
-        }
-        const failureMessage = 'Unable to complete booking. Please try again.'
-        if (options.fromPriceDialog) {
-          setPriceDialogError(failureMessage)
+        const isAmbiguous = isAmbiguousBookingOutcomeStatus(response.status) || response.status >= 500
+        if (isAmbiguous) {
+          markIdempotencyKeyAmbiguous?.(idempotencyKey)
         } else {
-          setCardBookingError(options.targetEvent.id, failureMessage)
+          clearIdempotencyKey(idempotencyKey)
+          clearRecoveryError(idempotencyKey)
         }
+        routeBookingError({
+          isFromRecoveryBanner,
+          fromPriceDialog: options.fromPriceDialog,
+          eventId: options.targetEvent.id,
+          idempotencyKey,
+          message: 'Unable to complete booking. Please try again.',
+          showInRecoveryBanner: isAmbiguous,
+        })
         return
       }
 
       if (!isValidBookingId(payload?.id)) {
-        const malformedMessage = 'Unexpected response from booking service. Please try again.'
-        if (options.fromPriceDialog) {
-          setPriceDialogError(malformedMessage)
-        } else {
-          setCardBookingError(options.targetEvent.id, malformedMessage)
-        }
+        markIdempotencyKeyAmbiguous?.(idempotencyKey)
+        routeBookingError({
+          isFromRecoveryBanner,
+          fromPriceDialog: options.fromPriceDialog,
+          eventId: options.targetEvent.id,
+          idempotencyKey,
+          message: 'Unexpected response from booking service. Please try again.',
+        })
         return
       }
 
       clearIdempotencyKey(idempotencyKey)
+      clearRecoveryError(idempotencyKey)
       setDrawerEventSnapshot(null)
       setPriceChangePrompt(null)
       setPriceDialogError(null)
@@ -942,17 +1031,23 @@ export default function UpcomingEventsDashboard({
       if (!isCurrentBookingSession()) {
         return
       }
-      const networkMessage = 'Unable to reach the booking service. Check your connection and try again.'
-      if (options.fromPriceDialog) {
-        setPriceDialogError(networkMessage)
-      } else {
-        setCardBookingError(options.targetEvent.id, networkMessage)
+      if (idempotencyKey !== '') {
+        markIdempotencyKeyAmbiguous?.(idempotencyKey)
       }
+      routeBookingError({
+        isFromRecoveryBanner,
+        fromPriceDialog: options.fromPriceDialog,
+        eventId: options.targetEvent.id,
+        idempotencyKey,
+        message: 'Unable to reach the booking service. Check your connection and try again.',
+      })
     } finally {
       if (bookingSessionEpochRef.current === sessionEpoch) {
         bookingInFlightRef.current = false
         if (isMountedRef.current) {
-          if (options.fromPriceDialog) {
+          if (isFromRecoveryBanner) {
+            setRetryingRecoveryKey(null)
+          } else if (options.fromPriceDialog) {
             setIsConfirmingPriceChange(false)
           } else {
             setPendingBookingEventId(null)
@@ -960,6 +1055,31 @@ export default function UpcomingEventsDashboard({
         }
       }
     }
+  }
+
+  async function handleRetryPendingRecovery(record: PersistedBookingRecoveryRecord) {
+    if (bookingInFlightRef.current) {
+      return
+    }
+
+    await submitBookingRequest({
+      targetEvent: {
+        id: record.eventId,
+        event_code: record.eventCode,
+        name: record.eventName,
+        venue: record.expectedVenue,
+        category: record.eventCategory,
+        starts_at: record.expectedStartsAt,
+        ticket_price: record.expectedTicketPrice,
+        seats_available: record.quantity,
+      },
+      quantity: record.quantity,
+      expectedPrice: record.expectedTicketPrice,
+      expectedVenue: record.expectedVenue,
+      expectedStartsAt: record.expectedStartsAt,
+      fromPriceDialog: false,
+      explicitRecoveryKey: record.idempotencyKey,
+    })
   }
 
   function handleOpenBookingDrawer(event: UpcomingEvent, triggerElement: HTMLElement | null) {
@@ -1085,6 +1205,8 @@ export default function UpcomingEventsDashboard({
 
   // Keep the captured drawer snapshot isolated from background event refreshes while open.
   const selectedDrawerEvent = drawerEventSnapshot
+  const isAnyBookingPending =
+    pendingBookingEventId !== null || isConfirmingPriceChange || retryingRecoveryKey !== null
 
   function handleSelectHeroSlide(nextIndex: number) {
     setFeaturedEventIndex(nextIndex)
@@ -1113,6 +1235,20 @@ export default function UpcomingEventsDashboard({
       >
         Upcoming events
       </h2>
+
+      {(pendingRecoveries.length > 0 || storageUnavailable) && (
+        <BookingRecoveryBanner
+          records={pendingRecoveries}
+          retryingKey={retryingRecoveryKey}
+          isAnyBookingPending={isAnyBookingPending}
+          errorMessages={recoveryErrors}
+          storageUnavailable={storageUnavailable}
+          onRetryBooking={(record) => {
+            void handleRetryPendingRecovery(record)
+          }}
+          onViewMyBookings={onOpenMyBookings}
+        />
+      )}
 
       {dashboardBookingAlert !== null && (
         <div
@@ -1269,7 +1405,7 @@ export default function UpcomingEventsDashboard({
             featuredIndex={safeFeaturedIndex}
             totalEvents={loadedEvents.length}
             nowMs={nowMs}
-            isAnyBookingPending={pendingBookingEventId !== null || isConfirmingPriceChange}
+            isAnyBookingPending={isAnyBookingPending}
             bookingError={
               selectedDrawerEvent?.id === featuredEvent.id
                 ? null
@@ -1311,7 +1447,7 @@ export default function UpcomingEventsDashboard({
                         ? null
                         : (bookingErrors[event.id] ?? null)
                     }
-                    isAnyBookingPending={pendingBookingEventId !== null || isConfirmingPriceChange}
+                    isAnyBookingPending={isAnyBookingPending}
                     onBookNow={handleOpenBookingDrawer}
                   />
                 ))}
@@ -1328,6 +1464,7 @@ export default function UpcomingEventsDashboard({
           quantityInput={ticketQuantities[selectedDrawerEvent.id] ?? '1'}
           isPending={pendingBookingEventId === selectedDrawerEvent.id}
           errorMessage={bookingErrors[selectedDrawerEvent.id] ?? null}
+          storageWarning={storageUnavailable}
           onQuantityChange={handleTicketQuantityChange}
           onClose={handleCloseBookingDrawer}
           onSubmit={(targetEvent) => {

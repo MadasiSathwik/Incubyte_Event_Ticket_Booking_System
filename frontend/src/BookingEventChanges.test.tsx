@@ -6,6 +6,9 @@ import { formatLocalDateTime } from './formatting'
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  document.body.style.overflow = ''
 })
 
 type FetchCall = Parameters<typeof fetch>

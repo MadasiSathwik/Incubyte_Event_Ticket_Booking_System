@@ -1185,3 +1185,71 @@ test('12. persists recovery metadata without storing passwords or bearer tokens 
   })
   expect(await screen.findByRole('status')).toBeTruthy()
 })
+
+test('13. preserves ambiguous recovery across 401 session expiration while clearing fresh unsubmitted attempts', async () => {
+  let committedId = 0
+
+  const server = createRecoveryMockServer({
+    accounts: {
+      'customer@example.com': ['token-1', 'token-2', 'token-3'],
+    },
+    onBook: ({ callNumber, commitBooking, runDefaultBooking }) => {
+      if (callNumber === 1) {
+        committedId = commitBooking().id
+        return Promise.reject(new TypeError('Failed to fetch'))
+      }
+      if (callNumber === 2) {
+        return new Response(JSON.stringify({ detail: 'Not authenticated' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (callNumber === 4) {
+        return new Response(JSON.stringify({ detail: 'Not authenticated' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return runDefaultBooking()
+    },
+  })
+
+  // Step 1: initial booking fails ambiguously, then recovery retry encounters 401 session expiry
+  render(<App />)
+  await signInAndLoadDashboard()
+  const drawer = await openDrawerAndSubmitBooking({ tickets: 2 })
+  await within(drawer).findByRole('alert')
+
+  fireEvent.click(within(drawer).getByRole('button', { name: /^cancel$/i }))
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  fireEvent.click(await findRecoveryButton())
+  await screen.findByRole('heading', { name: /sign in to your account/i })
+  expect(screen.getByRole('alert').textContent).toMatch(/session expired/i)
+
+  // Step 2: re-authenticating preserves ambiguous recovery and completes with exact original key
+  await signInAndLoadDashboard()
+  fireEvent.click(await findRecoveryButton())
+
+  await waitFor(() => {
+    expect(server.getBookCalls()).toHaveLength(3)
+  })
+  const confirmation = await screen.findByRole('status')
+  expect(confirmation.textContent).toContain(String(committedId))
+
+  const [initialCall, expiredRetryCall, finalRecoveryCall] = server.getBookCalls()
+  const originalKey = expectValidIdempotencyKey(initialCall)
+  expect(expectValidIdempotencyKey(expiredRetryCall)).toBe(originalKey)
+  expect(expectValidIdempotencyKey(finalRecoveryCall)).toBe(originalKey)
+  expect(finalRecoveryCall[1]?.body).toBe(initialCall[1]?.body)
+  expect(server.getBookingsFor('customer@example.com')).toHaveLength(1)
+
+  // Step 3: a fresh unsubmitted in-flight booking hitting 401 clears cleanly without false recovery
+  await openDrawerAndSubmitBooking({ tickets: 1 })
+  await screen.findByRole('heading', { name: /sign in to your account/i })
+
+  await signInAndLoadDashboard()
+  expect(queryRecoveryButton()).toBeNull()
+})

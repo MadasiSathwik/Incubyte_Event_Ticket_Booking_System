@@ -1,18 +1,20 @@
+const localDateTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+})
+
 export function formatLocalDateTime(isoDateTime: string): string {
   const parsed = new Date(isoDateTime)
   if (Number.isNaN(parsed.getTime())) {
     return isoDateTime
   }
 
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(parsed)
+  return localDateTimeFormatter.format(parsed)
 }
 
 export function formatDecimalPrice(value: string | number): string {

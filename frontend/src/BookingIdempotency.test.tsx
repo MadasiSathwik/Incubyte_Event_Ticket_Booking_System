@@ -5,6 +5,7 @@ import App from './App'
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  window.sessionStorage.clear()
 })
 
 interface MockEventRecord {

@@ -6,7 +6,10 @@ import CustomerHeader, { type CustomerView } from './CustomerHeader'
 import MyBookings from './MyBookings'
 import TicketBrandLogo from './TicketBrandLogo'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
-import { useBookingIdempotencyKey } from './bookingIdempotency'
+import {
+  clearCustomerRecoveryStorage,
+  useBookingIdempotencyKey,
+} from './bookingIdempotency'
 
 type AdminView = 'events' | 'bookings'
 type UserRole = 'admin' | 'user'
@@ -89,19 +92,38 @@ export default function App() {
   const sessionEpochRef = useRef(0)
 
   const bookingSessionKey = accessToken !== null ? `session-${sessionEpoch}` : ''
+  const verifiedCustomerEmail =
+    accessToken !== null &&
+    profileState.status === 'loaded' &&
+    profileState.profile.role === 'user'
+      ? profileState.profile.email
+      : ''
   const {
     getOrCreateIdempotencyKey,
     getPendingPurchase,
     clearIdempotencyKey: clearPendingBookingKey,
-  } = useBookingIdempotencyKey(bookingSessionKey)
+    markIdempotencyKeyAmbiguous,
+    pendingRecoveries,
+    storageUnavailable,
+  } = useBookingIdempotencyKey(bookingSessionKey, verifiedCustomerEmail)
 
   const bookingIdempotency = useMemo(
     () => ({
       getOrCreateIdempotencyKey,
       getPendingPurchase,
       clearIdempotencyKey: clearPendingBookingKey,
+      markIdempotencyKeyAmbiguous,
+      pendingRecoveries,
+      storageUnavailable,
     }),
-    [getOrCreateIdempotencyKey, getPendingPurchase, clearPendingBookingKey],
+    [
+      getOrCreateIdempotencyKey,
+      getPendingPurchase,
+      clearPendingBookingKey,
+      markIdempotencyKeyAmbiguous,
+      pendingRecoveries,
+      storageUnavailable,
+    ],
   )
 
   useEffect(() => {
@@ -293,8 +315,12 @@ export default function App() {
 
     const logoutEpoch = sessionEpochRef.current
     const tokenToRevoke = accessToken
+    const logoutCustomerEmail = verifiedCustomerEmail || signedInEmail || ''
     signOutInFlightRef.current = true
     setIsSigningOut(true)
+    if (logoutCustomerEmail !== '') {
+      clearCustomerRecoveryStorage(logoutCustomerEmail)
+    }
 
     let logoutWarning: string | undefined
 
@@ -323,7 +349,7 @@ export default function App() {
     }
 
     clearSession(logoutWarning !== undefined ? { error: logoutWarning } : undefined)
-  }, [accessToken, clearSession])
+  }, [accessToken, clearSession, signedInEmail, verifiedCustomerEmail])
 
   function handleRetryProfile() {
     setProfileAttempt((prev) => prev + 1)
@@ -663,6 +689,7 @@ export default function App() {
               accessToken={accessToken}
               bookingIdempotency={bookingIdempotency}
               onUnauthorized={handleUnauthorized}
+              onOpenMyBookings={() => setCustomerView('bookings')}
             />
           )}
         </main>
