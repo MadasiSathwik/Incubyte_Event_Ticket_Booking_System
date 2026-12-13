@@ -732,12 +732,12 @@ export default function AdminPortal({
         </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl border border-amber-500/25 bg-[#12100e] p-6 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-8">
+      <div className="relative overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] px-5 py-4 shadow-[0_18px_48px_-24px_rgba(0,0,0,0.85)] sm:px-6">
         <div
           aria-hidden="true"
-          className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-65"
+          className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-50"
         />
-        <div className="relative z-10 max-w-2xl space-y-3">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/45 bg-amber-400/15 px-3 py-1 text-xs font-semibold tracking-wide text-amber-200 uppercase">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-300" />
@@ -745,9 +745,8 @@ export default function AdminPortal({
             </span>
             {adminEmail !== null && <span className="text-sm text-stone-300">{adminEmail}</span>}
           </div>
-          <p className="text-sm leading-relaxed text-stone-300">
-            Create upcoming events, update scheduled details, expand seat capacity, or remove
-            unbooked events.
+          <p className="text-sm text-stone-300">
+            Create events, update schedules or ticket prices, expand capacity, or delete unbooked listings.
           </p>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatDecimalPrice, formatLocalDateTime } from './formatting'
+import { formatDecimalPrice, formatIndianDecimalPrice, formatLocalDateTime } from './formatting'
 
 export interface AdminBookingRecord {
   id: number
@@ -50,9 +50,9 @@ function getIsDesktopViewport(): boolean {
     return true
   }
   if (typeof window.matchMedia === 'function') {
-    return window.matchMedia('(min-width: 768px)').matches
+    return window.matchMedia('(min-width: 1024px)').matches
   }
-  return window.innerWidth >= 768
+  return window.innerWidth >= 1024
 }
 
 function useIsDesktopViewport(): boolean {
@@ -63,7 +63,7 @@ function useIsDesktopViewport(): boolean {
       return
     }
     if (typeof window.matchMedia === 'function') {
-      const mediaQuery = window.matchMedia('(min-width: 768px)')
+      const mediaQuery = window.matchMedia('(min-width: 1024px)')
       setIsDesktop(mediaQuery.matches)
       const handleChange = (event: MediaQueryListEvent) => {
         setIsDesktop(event.matches)
@@ -75,7 +75,7 @@ function useIsDesktopViewport(): boolean {
     }
 
     const handleResize = () => {
-      setIsDesktop(window.innerWidth >= 768)
+      setIsDesktop(window.innerWidth >= 1024)
     }
     window.addEventListener('resize', handleResize)
     return () => {
@@ -90,6 +90,11 @@ function formatTicketCount(tickets: number): string {
   return `${tickets} ${tickets === 1 ? 'ticket' : 'tickets'}`
 }
 
+function formatAdminTotalAmount(totalPrice: string | number): string {
+  const normalized = formatDecimalPrice(totalPrice)
+  return `₹${formatIndianDecimalPrice(normalized)}`
+}
+
 function BookingStatusBadge({ status }: { status: string }) {
   const normalized = status.trim().toLowerCase()
   const isCancelled = normalized === 'cancelled'
@@ -98,13 +103,13 @@ function BookingStatusBadge({ status }: { status: string }) {
   const badgeClass = isCancelled
     ? 'border-rose-500/40 bg-rose-950/55 text-rose-200'
     : isConfirmed
-      ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
+      ? 'border-emerald-500/35 bg-emerald-950/45 text-emerald-200'
       : 'border-stone-500/40 bg-stone-800/70 text-stone-200'
 
   const dotClass = isCancelled
     ? 'bg-rose-400'
     : isConfirmed
-      ? 'bg-amber-300'
+      ? 'bg-emerald-400'
       : 'bg-stone-400'
 
   return (
@@ -130,10 +135,7 @@ function AdminBookingsTable({ bookings }: { bookings: AdminBookingRecord[] }) {
               Customer
             </th>
             <th scope="col" className="px-4 py-3.5">
-              Event
-            </th>
-            <th scope="col" className="px-4 py-3.5">
-              Venue
+              Event & Venue
             </th>
             <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
               Event Date
@@ -163,31 +165,33 @@ function AdminBookingsTable({ bookings }: { bookings: AdminBookingRecord[] }) {
                   isCancelled ? 'bg-[#100e0c] text-stone-400' : 'text-stone-100'
                 }`}
               >
-                <td className="px-4 py-3.5 font-mono font-bold whitespace-nowrap text-[#faf7f2]">
+                <td className="px-4 py-3.5 font-mono font-bold whitespace-nowrap tabular-nums text-[#faf7f2]">
                   #{booking.id}
                 </td>
-                <td className="px-4 py-3.5 break-all text-stone-200">{booking.customer_email}</td>
+                <td className="max-w-[13rem] px-4 py-3.5 break-all text-stone-200">
+                  {booking.customer_email}
+                </td>
                 <td className="px-4 py-3.5">
-                  <div className="min-w-[10rem]">
-                    <span className="block font-semibold text-[#faf7f2]">{booking.event_name}</span>
-                    <span className="mt-0.5 block font-mono text-xs text-amber-300/90">
+                  <div className="min-w-[12rem] space-y-0.5">
+                    <span className="block font-mono text-[11px] font-semibold tracking-wide text-amber-300/90 uppercase">
                       {booking.event_code}
                     </span>
+                    <span className="block font-semibold text-[#faf7f2]">{booking.event_name}</span>
+                    <span className="block text-xs text-stone-400">{booking.venue}</span>
                   </div>
                 </td>
-                <td className="px-4 py-3.5 text-stone-200">{booking.venue}</td>
                 <td className="px-4 py-3.5 text-stone-200">
                   <time dateTime={booking.starts_at}>{formatLocalDateTime(booking.starts_at)}</time>
                 </td>
-                <td className="px-4 py-3.5 whitespace-nowrap text-stone-200">
+                <td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-stone-200">
                   {formatTicketCount(booking.tickets)}
                 </td>
                 <td
-                  className={`px-4 py-3.5 font-semibold whitespace-nowrap ${
+                  className={`px-4 py-3.5 font-semibold whitespace-nowrap tabular-nums ${
                     isCancelled ? 'text-stone-400 line-through' : 'text-amber-300'
                   }`}
                 >
-                  {formatDecimalPrice(booking.total_price)}
+                  {formatAdminTotalAmount(booking.total_price)}
                 </td>
                 <td className="px-4 py-3.5 text-stone-300">
                   <time dateTime={booking.booked_at}>{formatLocalDateTime(booking.booked_at)}</time>
@@ -206,7 +210,7 @@ function AdminBookingsTable({ bookings }: { bookings: AdminBookingRecord[] }) {
 
 function AdminBookingsMobileList({ bookings }: { bookings: AdminBookingRecord[] }) {
   return (
-    <ul className="grid grid-cols-1 gap-4">
+    <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {bookings.map((booking) => {
         const isCancelled = booking.status.trim().toLowerCase() === 'cancelled'
 
@@ -269,11 +273,11 @@ function AdminBookingsMobileList({ bookings }: { bookings: AdminBookingRecord[] 
                   Total amount
                 </dt>
                 <dd
-                  className={`mt-1 font-semibold ${
+                  className={`mt-1 font-semibold tabular-nums ${
                     isCancelled ? 'text-stone-400 line-through' : 'text-amber-300'
                   }`}
                 >
-                  {formatDecimalPrice(booking.total_price)}
+                  {formatAdminTotalAmount(booking.total_price)}
                 </dd>
               </div>
 

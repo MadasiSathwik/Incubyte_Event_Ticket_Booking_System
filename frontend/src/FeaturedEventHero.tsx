@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type KeyboardEvent as ReactKeyboardEvent, useState } from 'react'
 import { getCustomerEventAvailability } from './eventAvailability'
 import { FALLBACK_EVENT_ARTWORK, resolveEventArtwork } from './eventArtwork'
 import { formatIndianDecimalPrice, formatLocalDateTime } from './formatting'
@@ -14,7 +14,7 @@ interface FeaturedEventHeroProps {
   onBookNow: (event: UpcomingEvent, triggerElement: HTMLElement | null) => void
   onPreviousSlide: () => void
   onNextSlide: () => void
-  onSelectSlide: (index: number) => void
+  onSelectSlide?: (index: number) => void
 }
 
 function formatDateChip(isoDateTime: string): string | null {
@@ -48,10 +48,13 @@ export default function FeaturedEventHero({
   onBookNow,
   onPreviousSlide,
   onNextSlide,
-  onSelectSlide,
 }: FeaturedEventHeroProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const preferredSrc = resolveEventArtwork(event.category)
+  const preferredSrc = resolveEventArtwork(event.category, {
+    eventCode: event.event_code,
+    eventName: event.name,
+    eventId: event.id,
+  })
   const imageSrc = failedSrc === preferredSrc ? FALLBACK_EVENT_ARTWORK : preferredSrc
 
   const dateChip = formatDateChip(event.starts_at)
@@ -66,9 +69,28 @@ export default function FeaturedEventHero({
         ? 'Sold Out'
         : 'Book Now'
 
+  function handleKeyDown(keyboardEvent: ReactKeyboardEvent<HTMLElement>) {
+    if (
+      !hasMultipleEvents ||
+      keyboardEvent.altKey ||
+      keyboardEvent.ctrlKey ||
+      keyboardEvent.metaKey
+    ) {
+      return
+    }
+    if (keyboardEvent.key === 'ArrowLeft') {
+      keyboardEvent.preventDefault()
+      onPreviousSlide()
+    } else if (keyboardEvent.key === 'ArrowRight') {
+      keyboardEvent.preventDefault()
+      onNextSlide()
+    }
+  }
+
   return (
     <section
       aria-label="Featured event"
+      onKeyDown={handleKeyDown}
       className="relative overflow-hidden rounded-3xl bg-[#120f1c] shadow-[0_32px_96px_-24px_rgba(0,0,0,0.9)]"
     >
       <article className="group relative flex min-h-[440px] flex-col justify-end overflow-hidden sm:min-h-[500px] lg:h-[64vh] lg:min-h-[540px] lg:max-h-[720px]">
@@ -183,8 +205,8 @@ export default function FeaturedEventHero({
 
           <div className="flex shrink-0 flex-col items-stretch gap-4 sm:flex-row sm:items-end lg:flex-col lg:items-end">
             {hasMultipleEvents && (
-              <div className="flex items-center gap-3 self-start lg:self-end">
-                <div className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/50 p-1 backdrop-blur-xs">
+              <div className="flex flex-wrap items-center gap-3 self-start lg:self-end">
+                <div className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/55 p-1 backdrop-blur-xs">
                   <button
                     type="button"
                     aria-label="Previous featured event"
@@ -195,7 +217,7 @@ export default function FeaturedEventHero({
                       <path d="M12.5 5 7.5 10l5 5" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </button>
-                  <span className="px-2 font-mono text-xs font-bold text-white">
+                  <span className="min-w-[4.25rem] px-2 text-center font-mono text-xs font-bold text-white tabular-nums">
                     {String(featuredIndex + 1).padStart(2, '0')} / {String(totalEvents).padStart(2, '0')}
                   </span>
                   <button
@@ -210,21 +232,19 @@ export default function FeaturedEventHero({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1.5" role="group" aria-label="Choose featured event">
-                  {Array.from({ length: totalEvents }, (_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      aria-label={`Show featured event ${idx + 1}`}
-                      aria-pressed={idx === featuredIndex}
-                      onClick={() => onSelectSlide(idx)}
-                      className={`h-2 rounded-full transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                        idx === featuredIndex
-                          ? 'w-7 bg-amber-400'
-                          : 'w-2 bg-white/40 hover:bg-white/75'
-                      }`}
-                    />
-                  ))}
+                <div
+                  role="progressbar"
+                  aria-label="Featured event progress"
+                  aria-valuemin={1}
+                  aria-valuemax={totalEvents}
+                  aria-valuenow={featuredIndex + 1}
+                  aria-valuetext={`Event ${featuredIndex + 1} of ${totalEvents}: ${event.name}`}
+                  className="h-1.5 w-20 overflow-hidden rounded-full bg-white/25 backdrop-blur-xs sm:w-28"
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-fuchsia-400 transition-[width] duration-300 motion-reduce:transition-none"
+                    style={{ width: `${((featuredIndex + 1) / totalEvents) * 100}%` }}
+                  />
                 </div>
               </div>
             )}

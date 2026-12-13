@@ -59,7 +59,11 @@ export default function BookingDrawer({
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
-  const preferredSrc = resolveEventArtwork(event.category)
+  const preferredSrc = resolveEventArtwork(event.category, {
+    eventCode: event.event_code,
+    eventName: event.name,
+    eventId: event.id,
+  })
   const imageSrc = failedSrc === preferredSrc ? FALLBACK_EVENT_ARTWORK : preferredSrc
 
   const availability = getCustomerEventAvailability(event, nowMs)
@@ -189,7 +193,7 @@ export default function BookingDrawer({
         </div>
 
         <form onSubmit={handleFormSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:px-6">
             <div>
               <span className="inline-flex items-center rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-fuchsia-200 uppercase">
                 {event.category}
@@ -200,7 +204,10 @@ export default function BookingDrawer({
               >
                 Reserve your tickets
               </h3>
-              <p id="booking-drawer-description" className="mt-1 text-base font-semibold text-amber-300">
+              <p
+                id="booking-drawer-description"
+                className="mt-1 break-words text-base font-semibold text-amber-300"
+              >
                 {event.name}
               </p>
             </div>
@@ -210,13 +217,13 @@ export default function BookingDrawer({
                 <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
                   Venue
                 </dt>
-                <dd className="mt-1 font-medium text-zinc-100">{event.venue}</dd>
+                <dd className="mt-1 break-words font-medium text-zinc-100">{event.venue}</dd>
               </div>
               <div className="min-w-0">
                 <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
                   Starts
                 </dt>
-                <dd className="mt-1 font-medium text-zinc-100">
+                <dd className="mt-1 break-words font-medium text-zinc-100">
                   <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
                 </dd>
               </div>
@@ -292,9 +299,9 @@ export default function BookingDrawer({
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3 text-sm text-zinc-300">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-white/5 px-4 py-3 text-sm text-zinc-300">
               <span>Price breakdown</span>
-              <span className="font-medium text-white">
+              <span className="font-medium text-white tabular-nums">
                 {validQuantity !== null
                   ? availability.isFree
                     ? `${validQuantity} × Free (₹0.00)`
@@ -325,13 +332,13 @@ export default function BookingDrawer({
 
           <div
             data-testid="booking-drawer-footer"
-            className="shrink-0 space-y-3 border-t border-white/10 bg-[#13101d] px-6 py-4"
+            className="shrink-0 space-y-3 border-t border-white/10 bg-[#13101d] px-5 py-4 shadow-[0_-16px_36px_-18px_rgba(0,0,0,0.9)] sm:px-6"
           >
             <div className="flex items-baseline justify-between gap-4">
               <span className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">
                 Total amount
               </span>
-              <span className="font-mono text-xl font-black text-amber-300">
+              <span className="font-mono text-xl font-black text-amber-300 tabular-nums">
                 {displayTotal !== null ? `₹${displayTotal}` : '—'}
               </span>
             </div>

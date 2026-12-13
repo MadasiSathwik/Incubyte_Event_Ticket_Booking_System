@@ -609,8 +609,8 @@ export default function MyBookings({
             <ul
               className={
                 filteredBookings.length === 1
-                  ? 'grid max-w-2xl grid-cols-1 gap-5'
-                  : 'grid grid-cols-1 gap-5 lg:grid-cols-2'
+                  ? 'grid max-w-2xl grid-cols-1 gap-6'
+                  : 'grid grid-cols-1 gap-6 lg:grid-cols-2'
               }
             >
               {filteredBookings.map((booking) => (

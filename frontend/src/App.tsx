@@ -441,7 +441,7 @@ export default function App() {
           />
         ) : (
           <header className="border-b border-amber-500/20 bg-[#0d0b09]">
-            <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10">
+            <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
                   Box Office
@@ -494,7 +494,7 @@ export default function App() {
           className={
             isCustomer
               ? 'mx-auto w-full max-w-[1520px] px-4 pt-2 pb-12 sm:px-6 sm:pb-14 lg:px-10 xl:px-14'
-              : 'mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-10 lg:py-12'
+              : 'mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10'
           }
         >
           {profileState.status === 'error' ? (

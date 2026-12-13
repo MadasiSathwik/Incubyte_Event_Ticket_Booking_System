@@ -39,7 +39,11 @@ export default function EventDiscoveryCard({
   onBookNow,
 }: EventDiscoveryCardProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const preferredSrc = resolveEventArtwork(event.category)
+  const preferredSrc = resolveEventArtwork(event.category, {
+    eventCode: event.event_code,
+    eventName: event.name,
+    eventId: event.id,
+  })
   const imageSrc = failedSrc === preferredSrc ? FALLBACK_EVENT_ARTWORK : preferredSrc
 
   const dateBadge = formatCardDateBadge(event.starts_at)
@@ -83,8 +87,8 @@ export default function EventDiscoveryCard({
             </div>
           </div>
 
-          <div className="space-y-3 px-5 pt-3 pb-4">
-            <h3 className="min-w-0 text-xl leading-snug font-extrabold tracking-[-0.02em] text-white">
+          <div className="space-y-3 px-4 pt-3.5 pb-4 sm:px-5">
+            <h3 className="min-w-0 break-words text-xl leading-snug font-extrabold tracking-[-0.02em] text-white">
               {event.name}
             </h3>
 
@@ -145,7 +149,7 @@ export default function EventDiscoveryCard({
           </div>
         </div>
 
-        <div className="space-y-3 px-5 pb-5">
+        <div className="space-y-3 px-4 pb-4 sm:px-5 sm:pb-5">
           {bookingError !== null && (
             <div
               role="alert"
@@ -155,12 +159,12 @@ export default function EventDiscoveryCard({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3.5">
             <div>
               {availability.isFree ? (
                 <p className="text-base font-black text-amber-300">Free admission</p>
               ) : (
-                <p className="inline-flex items-baseline gap-0.5 text-lg font-black text-amber-300">
+                <p className="inline-flex items-baseline gap-0.5 text-lg font-black text-amber-300 tabular-nums">
                   <span className="sr-only">INR </span>
                   <span aria-hidden="true">₹</span>
                   <span>{formatIndianDecimalPrice(event.ticket_price)}</span>

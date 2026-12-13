@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatDecimalPrice, formatLocalDateTime } from './formatting'
+import { formatDecimalPrice, formatIndianDecimalPrice, formatLocalDateTime } from './formatting'
 import {
   formatAvailableSeats,
   isUpcomingEvent,
@@ -100,6 +100,14 @@ function getReleaseIndicator(event: UpcomingEvent): ReleaseIndicatorStyle {
   }
 }
 
+function formatAdminPriceDisplay(ticketPrice: string | number): string {
+  const normalized = formatDecimalPrice(ticketPrice)
+  if (normalized === '0.00') {
+    return 'Free (₹0.00)'
+  }
+  return `₹${formatIndianDecimalPrice(normalized)}`
+}
+
 interface AdminEventCardProps {
   event: UpcomingEvent
   activeMode: 'edit' | 'addSeats' | 'delete' | null
@@ -137,19 +145,27 @@ function AdminEventCard({
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between space-y-4">
         <div className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-mono text-xs font-semibold tracking-[0.18em] text-amber-300 uppercase">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-xs font-semibold tracking-[0.16em] text-amber-300 uppercase">
                 {event.event_code}
               </p>
-              <h4 className="mt-1 text-xl font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-2xl">
+              <h4 className="mt-1 break-words text-lg leading-snug font-extrabold tracking-[-0.02em] text-[#faf7f2] sm:text-xl">
                 {event.name}
               </h4>
             </div>
 
-            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-amber-300 capitalize">
-              {event.category}
-            </span>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <span className="inline-flex items-center rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-amber-300 capitalize">
+                {event.category}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${releaseIndicator.badgeClass}`}
+              >
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${releaseIndicator.dotClass}`} />
+                {releaseIndicator.label}
+              </span>
+            </div>
           </div>
 
           <dl className="grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-4 text-sm sm:grid-cols-2">
@@ -157,7 +173,7 @@ function AdminEventCard({
               <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
                 Venue
               </dt>
-              <dd className="mt-1 font-medium text-stone-100">{event.venue}</dd>
+              <dd className="mt-1 break-words font-medium text-stone-100">{event.venue}</dd>
             </div>
 
             <div className="min-w-0">
@@ -173,8 +189,8 @@ function AdminEventCard({
               <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
                 Ticket price
               </dt>
-              <dd className="mt-1 font-semibold text-amber-300">
-                {formatDecimalPrice(event.ticket_price)}
+              <dd className="mt-1 font-semibold text-amber-300 tabular-nums">
+                {formatAdminPriceDisplay(event.ticket_price)}
               </dd>
             </div>
 
@@ -182,14 +198,16 @@ function AdminEventCard({
               <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
                 Available seats
               </dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium text-stone-100">
+              <dd
+                className={`mt-1 font-medium tabular-nums ${
+                  event.seats_available === 0
+                    ? 'text-rose-200'
+                    : event.seats_available <= 10
+                      ? 'text-amber-200'
+                      : 'text-stone-100'
+                }`}
+              >
                 <span>{formatAvailableSeats(event.seats_available)}</span>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${releaseIndicator.badgeClass}`}
-                >
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${releaseIndicator.dotClass}`} />
-                  {releaseIndicator.label}
-                </span>
               </dd>
             </div>
 
@@ -551,7 +569,7 @@ export default function AdminEventList({
       )}
 
       {state.status === 'loaded' && state.events.length > 0 && (
-        <ul className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
           {state.events.map((event) => (
             <AdminEventCard
               key={event.id}

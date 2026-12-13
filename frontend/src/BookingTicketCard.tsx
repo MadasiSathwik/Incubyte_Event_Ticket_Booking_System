@@ -34,7 +34,11 @@ export default function BookingTicketCard({
   const isPast = presentation === 'past'
   const isConfirmed = presentation === 'confirmed'
 
-  const preferredSrc = resolveEventArtwork(booking.category ?? '')
+  const preferredSrc = resolveEventArtwork(booking.category ?? '', {
+    eventCode: booking.event_code,
+    eventName: booking.event_name,
+    eventId: booking.event_id,
+  })
   const imageSrc = failedSrc === preferredSrc ? FALLBACK_EVENT_ARTWORK : preferredSrc
 
   const primaryTitle =
@@ -134,7 +138,7 @@ export default function BookingTicketCard({
                 Booking Ref
               </p>
               <p
-                className={`mt-0.5 font-mono text-lg font-black tracking-tight ${
+                className={`mt-0.5 font-mono text-lg font-black tracking-tight tabular-nums ${
                   isCancelled
                     ? 'text-zinc-400 line-through decoration-zinc-500/70'
                     : isConfirmed
@@ -197,7 +201,7 @@ export default function BookingTicketCard({
                 Total paid
               </dt>
               <dd
-                className={`mt-1 font-semibold ${
+                className={`mt-1 font-semibold tabular-nums ${
                   isCancelled ? 'text-zinc-400 line-through' : 'text-amber-300'
                 }`}
               >
@@ -216,7 +220,7 @@ export default function BookingTicketCard({
           </dl>
         </div>
 
-        <div className="border-t border-white/10 px-5 py-4 sm:px-6">
+        <div className="border-t border-white/10 bg-[#110e1b]/80 px-5 py-3.5 sm:px-6">
           {canCancel ? (
             <button
               type="button"
