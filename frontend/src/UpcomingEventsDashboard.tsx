@@ -1,5 +1,5 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
-import BookingDrawer, { hasEventStarted, parseTicketQuantity } from './BookingDrawer'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import BookingDrawer, { parseTicketQuantity } from './BookingDrawer'
 import EventDiscoveryCard from './EventDiscoveryCard'
 import EventSearchControls, { type EventSearchFilters } from './EventSearchControls'
 import FeaturedEventHero from './FeaturedEventHero'
@@ -12,7 +12,12 @@ import {
   isValidBookingId,
   useBookingIdempotencyKey,
 } from './bookingIdempotency'
+import {
+  getCustomerEventAvailability,
+  isReleaseNotOpenConflictDetail,
+} from './eventAvailability'
 import { calculateBookingTotalDecimal, formatDecimalPrice } from './formatting'
+import { useCustomerReleaseSync } from './useCustomerReleaseSync'
 
 export type EventReleaseStatus = 'scheduled' | 'released'
 
@@ -128,8 +133,11 @@ function buildEventsUrl(filters: EventSearchFilters): string {
     }
   }
 
-  const query = params.toString()
-  return query.length > 0 ? `/api/events/search?${query}` : '/api/events'
+  const hasFilterParams = Array.from(params.keys()).length > 0
+  params.set('include_release', 'true')
+
+  const pathname = hasFilterParams ? '/api/events/search' : '/api/events'
+  return `${pathname}?${params.toString()}`
 }
 
 export function formatAvailableSeats(seatsAvailable: number): string {
@@ -235,8 +243,11 @@ export default function UpcomingEventsDashboard({
   const [priceChangePrompt, setPriceChangePrompt] = useState<PriceChangePrompt | null>(null)
   const [priceDialogError, setPriceDialogError] = useState<string | null>(null)
   const [isConfirmingPriceChange, setIsConfirmingPriceChange] = useState(false)
+  const [fetchSettledCount, setFetchSettledCount] = useState(0)
+  const [userActionGeneration, setUserActionGeneration] = useState(0)
 
   const latestRequestIdRef = useRef(0)
+  const isEventsFetchInFlightRef = useRef(false)
   const bookingInFlightRef = useRef(false)
   const bookingSessionEpochRef = useRef(0)
   const isMountedRef = useRef(true)
@@ -263,6 +274,7 @@ export default function UpcomingEventsDashboard({
     setPendingBookingEventId(null)
     setIsConfirmingPriceChange(false)
     setBookingConfirmation(null)
+    setUserActionGeneration((prev) => prev + 1)
     bookTriggerRef.current = null
   }, [accessToken])
 
@@ -270,6 +282,7 @@ export default function UpcomingEventsDashboard({
     const controller = new AbortController()
     const requestId = latestRequestIdRef.current + 1
     latestRequestIdRef.current = requestId
+    isEventsFetchInFlightRef.current = true
     let active = true
 
     const isCurrentRequest = () =>
@@ -280,27 +293,40 @@ export default function UpcomingEventsDashboard({
         setState({ status: 'loading' })
       }
 
-      const result = await fetchEventsFromApi(
-        buildEventsUrl(activeRequest.filters),
-        accessToken,
-        controller.signal,
-      )
+      try {
+        const result = await fetchEventsFromApi(
+          buildEventsUrl(activeRequest.filters),
+          accessToken,
+          controller.signal,
+        )
 
-      if (!isCurrentRequest()) {
-        return
+        if (!isCurrentRequest()) {
+          return
+        }
+
+        if (result.status === 'unauthorized') {
+          onUnauthorized()
+          return
+        }
+
+        if (result.status === 'error') {
+          setState((prevState) =>
+            activeRequest.silent && prevState.status === 'loaded'
+              ? prevState
+              : { status: 'error', message: result.message },
+          )
+          return
+        }
+
+        setState({ status: 'loaded', events: result.events })
+      } finally {
+        if (latestRequestIdRef.current === requestId) {
+          isEventsFetchInFlightRef.current = false
+        }
+        if (isCurrentRequest()) {
+          setFetchSettledCount((prev) => prev + 1)
+        }
       }
-
-      if (result.status === 'unauthorized') {
-        onUnauthorized()
-        return
-      }
-
-      if (result.status === 'error') {
-        setState({ status: 'error', message: result.message })
-        return
-      }
-
-      setState({ status: 'loaded', events: result.events })
     }
 
     void fetchUpcomingEvents()
@@ -308,8 +334,33 @@ export default function UpcomingEventsDashboard({
     return () => {
       active = false
       controller.abort()
+      if (latestRequestIdRef.current === requestId) {
+        isEventsFetchInFlightRef.current = false
+      }
     }
   }, [accessToken, activeRequest, onUnauthorized])
+
+  const requestReleaseAvailabilityRefresh = useCallback(() => {
+    if (isEventsFetchInFlightRef.current || !isMountedRef.current) {
+      return
+    }
+    isEventsFetchInFlightRef.current = true
+    setActiveRequest((prev) => ({
+      filters: prev.filters,
+      attempt: prev.attempt + 1,
+      silent: true,
+    }))
+  }, [])
+
+  const loadedEvents = state.status === 'loaded' ? state.events : []
+  const { nowMs, syncClockNow } = useCustomerReleaseSync({
+    events: loadedEvents,
+    isActive: state.status === 'loaded',
+    isFetchInFlightRef: isEventsFetchInFlightRef,
+    fetchSettledCount,
+    userActionGeneration,
+    onRefreshAvailability: requestReleaseAvailabilityRefresh,
+  })
 
   function updateFilterField(key: keyof EventSearchFilters, value: string) {
     setFilterInputs((prev) => ({
@@ -333,6 +384,7 @@ export default function UpcomingEventsDashboard({
     setDashboardBookingAlert(null)
     setFeaturedEventIndex(0)
     setDrawerEventSnapshot(null)
+    setUserActionGeneration((prev) => prev + 1)
     setActiveRequest((prev) => ({
       filters: normalized,
       attempt: prev.attempt + 1,
@@ -370,6 +422,7 @@ export default function UpcomingEventsDashboard({
 
   function handleRetry() {
     setDashboardBookingAlert(null)
+    setUserActionGeneration((prev) => prev + 1)
     setActiveRequest((prev) => ({
       filters: prev.filters,
       attempt: prev.attempt + 1,
@@ -487,7 +540,7 @@ export default function UpcomingEventsDashboard({
 
     // Preserve active search filters while checking unfiltered /api/events in case the
     // price increase moved the event outside the customer's active filter thresholds.
-    const unfilteredResult = await fetchEventsFromApi('/api/events', accessToken)
+    const unfilteredResult = await fetchEventsFromApi('/api/events?include_release=true', accessToken)
     if (!isMountedRef.current) {
       return { outcome: 'error', message: refreshFailedMessage }
     }
@@ -553,7 +606,19 @@ export default function UpcomingEventsDashboard({
       return
     }
 
-    if (hasEventStarted(latestEvent.starts_at)) {
+    const latestAvailability = getCustomerEventAvailability(latestEvent)
+    if (latestAvailability.isScheduled) {
+      setPriceChangePrompt(null)
+      setPriceDialogError(null)
+      reportBookingFailure(
+        latestEvent.id,
+        'Ticket sales have not opened yet.',
+        resolution.isVisibleInList,
+      )
+      return
+    }
+
+    if (latestAvailability.isStarted) {
       setPriceChangePrompt(null)
       setPriceDialogError(null)
       reportBookingFailure(
@@ -564,7 +629,7 @@ export default function UpcomingEventsDashboard({
       return
     }
 
-    if (latestEvent.seats_available <= 0) {
+    if (latestAvailability.isSoldOut) {
       setPriceChangePrompt(null)
       setPriceDialogError(null)
       reportBookingFailure(
@@ -708,6 +773,7 @@ export default function UpcomingEventsDashboard({
         }
 
         const isKeyConflict = isIdempotencyKeyConflictDetail(conflictDetail)
+        const isReleaseNotOpen = isReleaseNotOpenConflictDetail(conflictDetail)
         const refreshResult = await refreshFilteredListSnapshot(filtersSnapshot)
         if (!isCurrentBookingSession()) {
           return
@@ -731,18 +797,21 @@ export default function UpcomingEventsDashboard({
             ? refreshedMatch !== null
             : state.status === 'loaded' &&
               state.events.some((item) => item.id === options.targetEvent.id)
+        const refreshedAvailability =
+          refreshedMatch !== null ? getCustomerEventAvailability(refreshedMatch) : null
 
         setPriceChangePrompt(null)
         setPriceDialogError(null)
         if (
+          !isReleaseNotOpen &&
           !options.fromPriceDialog &&
           refreshedMatch !== null &&
-          refreshedMatch.seats_available > 0 &&
-          !hasEventStarted(refreshedMatch.starts_at)
+          refreshedAvailability?.canBook === true
         ) {
           setDrawerEventSnapshot(refreshedMatch)
         } else {
           setDrawerEventSnapshot(null)
+          bookTriggerRef.current = null
         }
         const failureMessage = isKeyConflict
           ? `${conflictDetail}. Check My Bookings before submitting a new request.`
@@ -847,7 +916,9 @@ export default function UpcomingEventsDashboard({
   }
 
   function handleOpenBookingDrawer(event: UpcomingEvent, triggerElement: HTMLElement | null) {
-    if (bookingInFlightRef.current || event.seats_available <= 0 || hasEventStarted(event.starts_at)) {
+    const liveNowMs = syncClockNow()
+    const availability = getCustomerEventAvailability(event, liveNowMs)
+    if (bookingInFlightRef.current || !availability.canBook) {
       return
     }
     bookTriggerRef.current = triggerElement
@@ -894,7 +965,16 @@ export default function UpcomingEventsDashboard({
       return
     }
 
-    if (event.seats_available <= 0 || hasEventStarted(event.starts_at)) {
+    const liveNowMs = syncClockNow()
+    const availability = getCustomerEventAvailability(event, liveNowMs)
+    if (!availability.canBook) {
+      if (availability.isStarted) {
+        setCardBookingError(event.id, 'Booking Closed — this event has already started.')
+      } else if (availability.isScheduled) {
+        setCardBookingError(event.id, 'Ticket sales have not opened yet.')
+      } else {
+        setCardBookingError(event.id, 'Sold out — no seats remaining.')
+      }
       return
     }
 
@@ -944,7 +1024,6 @@ export default function UpcomingEventsDashboard({
     })
   }
 
-  const loadedEvents = state.status === 'loaded' ? state.events : []
   const safeFeaturedIndex =
     loadedEvents.length > 0 && featuredEventIndex < loadedEvents.length ? featuredEventIndex : 0
   const featuredEvent = loadedEvents.length > 0 ? loadedEvents[safeFeaturedIndex] : null
@@ -1112,8 +1191,13 @@ export default function UpcomingEventsDashboard({
             event={featuredEvent}
             featuredIndex={safeFeaturedIndex}
             totalEvents={loadedEvents.length}
+            nowMs={nowMs}
             isAnyBookingPending={pendingBookingEventId !== null || isConfirmingPriceChange}
-            bookingError={bookingErrors[featuredEvent.id] ?? null}
+            bookingError={
+              selectedDrawerEvent?.id === featuredEvent.id
+                ? null
+                : (bookingErrors[featuredEvent.id] ?? null)
+            }
             onBookNow={handleOpenBookingDrawer}
             onPreviousSlide={() =>
               handleSelectHeroSlide(
@@ -1143,7 +1227,12 @@ export default function UpcomingEventsDashboard({
                   <EventDiscoveryCard
                     key={event.id}
                     event={event}
-                    bookingError={bookingErrors[event.id] ?? null}
+                    nowMs={nowMs}
+                    bookingError={
+                      selectedDrawerEvent?.id === event.id
+                        ? null
+                        : (bookingErrors[event.id] ?? null)
+                    }
                     isAnyBookingPending={pendingBookingEventId !== null || isConfirmingPriceChange}
                     onBookNow={handleOpenBookingDrawer}
                   />
@@ -1157,6 +1246,7 @@ export default function UpcomingEventsDashboard({
       {selectedDrawerEvent !== null && priceChangePrompt === null && (
         <BookingDrawer
           event={selectedDrawerEvent}
+          nowMs={nowMs}
           quantityInput={ticketQuantities[selectedDrawerEvent.id] ?? '1'}
           isPending={pendingBookingEventId === selectedDrawerEvent.id}
           errorMessage={bookingErrors[selectedDrawerEvent.id] ?? null}

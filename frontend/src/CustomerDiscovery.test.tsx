@@ -81,7 +81,11 @@ function mockCustomerDiscoveryFetch(options: {
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      pathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify(options.events), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

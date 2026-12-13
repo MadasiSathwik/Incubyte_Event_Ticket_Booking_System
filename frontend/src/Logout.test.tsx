@@ -58,9 +58,7 @@ function mockLogoutSessionFetch(options: {
     if (
       requestPathname === '/api/events' &&
       method === 'GET' &&
-      (options.role === 'admin'
-        ? new URLSearchParams(rawQuery).get('include_release') === 'true'
-        : rawQuery === '')
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
     ) {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,

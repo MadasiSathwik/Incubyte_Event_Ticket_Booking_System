@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { hasEventStarted } from './BookingDrawer'
+import { getCustomerEventAvailability } from './eventAvailability'
 import { FALLBACK_EVENT_ARTWORK, resolveEventArtwork } from './eventArtwork'
 import { formatIndianDecimalPrice, formatLocalDateTime } from './formatting'
 import type { UpcomingEvent } from './UpcomingEventsDashboard'
@@ -8,6 +8,7 @@ interface FeaturedEventHeroProps {
   event: UpcomingEvent
   featuredIndex: number
   totalEvents: number
+  nowMs?: number
   isAnyBookingPending: boolean
   bookingError: string | null
   onBookNow: (event: UpcomingEvent, triggerElement: HTMLElement | null) => void
@@ -41,6 +42,7 @@ export default function FeaturedEventHero({
   event,
   featuredIndex,
   totalEvents,
+  nowMs = Date.now(),
   isAnyBookingPending,
   bookingError,
   onBookNow,
@@ -54,9 +56,15 @@ export default function FeaturedEventHero({
 
   const dateChip = formatDateChip(event.starts_at)
   const hasMultipleEvents = totalEvents > 1
-  const isSoldOut = event.seats_available <= 0
-  const isStarted = hasEventStarted(event.starts_at)
-  const isActionDisabled = isSoldOut || isStarted || isAnyBookingPending
+  const availability = getCustomerEventAvailability(event, nowMs)
+  const isActionDisabled = !availability.canBook || isAnyBookingPending
+  const actionLabel = availability.isStarted
+    ? 'Booking Closed'
+    : availability.isScheduled
+      ? 'Not Open Yet'
+      : availability.isSoldOut
+        ? 'Sold Out'
+        : 'Book Now'
 
   return (
     <section
@@ -90,6 +98,16 @@ export default function FeaturedEventHero({
                   {dateChip}
                 </span>
               )}
+              {availability.isScheduled && !availability.isStarted && (
+                <span className="inline-flex items-center rounded-full border border-violet-300/45 bg-violet-600/80 px-3 py-1 text-[11px] font-bold tracking-[0.14em] text-white uppercase backdrop-blur-xs">
+                  Coming Soon
+                </span>
+              )}
+              {availability.isLimited && (
+                <span className="inline-flex items-center rounded-full border border-amber-300/50 bg-amber-400/20 px-3 py-1 text-[11px] font-bold tracking-[0.14em] text-amber-200 uppercase backdrop-blur-xs">
+                  Limited availability
+                </span>
+              )}
             </div>
 
             <h3 className="hero-content-stagger-2 max-w-3xl text-3xl leading-[0.96] font-black tracking-[-0.035em] text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)] sm:text-5xl lg:text-6xl xl:text-[4.25rem]">
@@ -120,10 +138,38 @@ export default function FeaturedEventHero({
               <div>
                 <dt className="sr-only">Availability</dt>
                 <dd className="rounded-full bg-white/10 px-3 py-0.5 text-xs font-semibold text-amber-200">
-                  {formatSeatsLabel(event.seats_available)}
+                  {availability.isStarted
+                    ? 'Event started'
+                    : availability.isScheduled
+                      ? 'Ticket sales scheduled'
+                      : availability.isSoldOut
+                        ? 'No seats remaining'
+                        : formatSeatsLabel(event.seats_available)}
                 </dd>
               </div>
             </dl>
+
+            {availability.isScheduled && !availability.isStarted && (
+              <div className="hero-content-stagger-3 inline-flex flex-wrap items-center gap-3 rounded-2xl border border-violet-400/35 bg-[#171228]/85 px-4 py-2.5 text-sm backdrop-blur-xs">
+                {availability.formattedReleaseDateTime !== null && (
+                  <span className="text-zinc-200">
+                    Tickets open{' '}
+                    <time
+                      dateTime={availability.bookingOpensAt ?? undefined}
+                      className="font-semibold text-amber-200"
+                    >
+                      {availability.formattedReleaseDateTime}
+                    </time>
+                  </span>
+                )}
+                {availability.countdownLabel !== null && (
+                  <span className="inline-flex items-center rounded-full border border-amber-400/35 bg-amber-400/15 px-3 py-0.5 font-mono text-xs font-bold tracking-wider text-amber-300">
+                    <span className="sr-only">Opens in </span>
+                    {availability.countdownLabel}{' '}
+                  </span>
+                )}
+              </div>
+            )}
 
             {bookingError !== null && (
               <div
@@ -186,13 +232,19 @@ export default function FeaturedEventHero({
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/15 bg-black/55 px-5 py-3.5 backdrop-blur-xs sm:min-w-[290px]">
               <div>
                 <p className="text-[10px] font-semibold tracking-[0.2em] text-zinc-300 uppercase">
-                  Tickets from
+                  {availability.isFree ? 'Admission' : 'Tickets from'}
                 </p>
-                <p className="mt-0.5 inline-flex items-baseline gap-0.5 text-2xl font-black text-amber-300">
-                  <span className="sr-only">INR </span>
-                  <span aria-hidden="true">₹</span>
-                  <span>{formatIndianDecimalPrice(event.ticket_price)}</span>
-                </p>
+                {availability.isFree ? (
+                  <p className="mt-0.5 text-xl font-black tracking-tight text-amber-300">
+                    Free admission
+                  </p>
+                ) : (
+                  <p className="mt-0.5 inline-flex items-baseline gap-0.5 text-2xl font-black text-amber-300">
+                    <span className="sr-only">INR </span>
+                    <span aria-hidden="true">₹</span>
+                    <span>{formatIndianDecimalPrice(event.ticket_price)}</span>
+                  </p>
+                )}
               </div>
 
               <button
@@ -201,7 +253,7 @@ export default function FeaturedEventHero({
                 onClick={(clickEvent) => onBookNow(event, clickEvent.currentTarget)}
                 className="inline-flex items-center justify-center rounded-full bg-amber-400 px-6 py-3 text-sm font-extrabold tracking-wide text-[#09080f] shadow-[0_10px_28px_-10px_rgba(251,191,36,0.85)] transition-[background-color,transform] duration-150 hover:bg-amber-300 active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f] disabled:cursor-not-allowed disabled:bg-zinc-600 disabled:text-zinc-300 disabled:shadow-none"
               >
-                {isSoldOut ? 'Sold Out' : isStarted ? 'Event Started' : 'Book Now'}
+                {actionLabel}
               </button>
             </div>
           </div>

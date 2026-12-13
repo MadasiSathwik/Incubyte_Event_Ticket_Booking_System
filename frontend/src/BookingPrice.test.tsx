@@ -22,6 +22,7 @@ function mockRepricedEventFetch(options: { accessToken: string; email: string })
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
     const method = (init?.method ?? 'GET').toUpperCase()
 
     if (requestUrl === '/api/auth/login' && method === 'POST') {
@@ -41,7 +42,11 @@ function mockRepricedEventFetch(options: { accessToken: string; email: string })
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([currentEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

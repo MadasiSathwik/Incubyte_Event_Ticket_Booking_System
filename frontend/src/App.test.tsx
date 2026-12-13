@@ -109,6 +109,7 @@ test('signed-in customer reaches the Upcoming events dashboard loaded with the b
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
     const method = (init?.method ?? 'GET').toUpperCase()
 
     if (requestUrl === '/api/auth/login' && method === 'POST') {
@@ -128,7 +129,11 @@ test('signed-in customer reaches the Upcoming events dashboard loaded with the b
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([upcomingEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -163,10 +168,16 @@ test('signed-in customer reaches the Upcoming events dashboard loaded with the b
     expect(dashboardHeading.compareDocumentPosition(eventName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(dashboardHeading.compareDocumentPosition(eventVenue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    const eventsCall = fetchMock.mock.calls.find(
-      ([url, options]) =>
-        url === '/api/events' && (options?.method ?? 'GET').toUpperCase() === 'GET',
-    )
+    const eventsCall = fetchMock.mock.calls.find(([url, options]) => {
+      const requestUrl =
+        typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
+      const [pathname, rawQuery = ''] = requestUrl.split('?')
+      return (
+        pathname === '/api/events' &&
+        new URLSearchParams(rawQuery).get('include_release') === 'true' &&
+        (options?.method ?? 'GET').toUpperCase() === 'GET'
+      )
+    })
     expect(eventsCall).toBeDefined()
     if (!eventsCall) {
       throw new Error('Expected GET /api/events to be called')
@@ -205,6 +216,7 @@ test('signed-in customer searches upcoming events by name from the dashboard', a
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
     const method = (init?.method ?? 'GET').toUpperCase()
 
     if (requestUrl === '/api/auth/login' && method === 'POST') {
@@ -224,18 +236,25 @@ test('signed-in customer searches upcoming events by name from the dashboard', a
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([jazzEvent, techEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })
     }
 
-    if (requestUrl === '/api/events/search?name=jazz' && method === 'GET') {
-      return new Response(JSON.stringify([jazzEvent]), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
+    if (requestPathname === '/api/events/search' && method === 'GET') {
+      const searchParams = new URLSearchParams(rawQuery)
+      if (searchParams.get('name') === 'jazz' && searchParams.get('include_release') === 'true') {
+        return new Response(JSON.stringify([jazzEvent]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
     }
 
     return new Response(JSON.stringify({ detail: 'Not found' }), {
@@ -257,20 +276,25 @@ test('signed-in customer searches upcoming events by name from the dashboard', a
     fireEvent.change(screen.getByLabelText(/^event name$/i), { target: { value: 'jazz' } })
     fireEvent.click(screen.getByRole('button', { name: /^search$/i }))
 
+    const findJazzSearchCall = () =>
+      fetchMock.mock.calls.find(([url, options]) => {
+        const requestUrl =
+          typeof url === 'string' ? url : url instanceof URL ? url.pathname + url.search : url.url
+        const [pathname, rawQuery = ''] = requestUrl.split('?')
+        const params = new URLSearchParams(rawQuery)
+        return (
+          pathname === '/api/events/search' &&
+          params.get('name') === 'jazz' &&
+          params.get('include_release') === 'true' &&
+          (options?.method ?? 'GET').toUpperCase() === 'GET'
+        )
+      })
+
     await waitFor(() => {
-      const searchCall = fetchMock.mock.calls.find(
-        ([url, options]) =>
-          url === '/api/events/search?name=jazz' &&
-          (options?.method ?? 'GET').toUpperCase() === 'GET',
-      )
-      expect(searchCall).toBeDefined()
+      expect(findJazzSearchCall()).toBeDefined()
     })
 
-    const searchCall = fetchMock.mock.calls.find(
-      ([url, options]) =>
-        url === '/api/events/search?name=jazz' &&
-        (options?.method ?? 'GET').toUpperCase() === 'GET',
-    )
+    const searchCall = findJazzSearchCall()
     if (!searchCall) {
       throw new Error('Expected GET /api/events/search?name=jazz to be called')
     }
@@ -316,7 +340,7 @@ test('signed-in customer filters upcoming events using all combined search filte
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
     const method = (init?.method ?? 'GET').toUpperCase()
-    const [pathname] = requestUrl.split('?')
+    const [pathname, rawQuery = ''] = requestUrl.split('?')
 
     if (pathname === '/api/auth/login' && method === 'POST') {
       return new Response(
@@ -335,7 +359,11 @@ test('signed-in customer filters upcoming events using all combined search filte
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      pathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([concertEvent, techEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -437,6 +465,7 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
     const method = (init?.method ?? 'GET').toUpperCase()
 
     if (requestUrl === '/api/auth/login' && method === 'POST') {
@@ -456,7 +485,11 @@ test('signed-in customer books two tickets for an upcoming event and sees confir
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -571,7 +604,7 @@ test('signed-in customer opens My Bookings and views confirmed booking details',
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (requestUrl.split('?')[0] === '/api/events' && method === 'GET') {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -675,7 +708,7 @@ test('signed-in customer cancels a confirmed booking after confirmation dialog',
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (requestUrl.split('?')[0] === '/api/events' && method === 'GET') {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -831,9 +864,7 @@ function mockRoleSessionFetch(options: {
     if (
       requestPathname === '/api/events' &&
       method === 'GET' &&
-      (options.role === 'admin'
-        ? new URLSearchParams(rawQuery).get('include_release') === 'true'
-        : rawQuery === '')
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
     ) {
       return new Response(JSON.stringify(options.events), {
         status: 200,

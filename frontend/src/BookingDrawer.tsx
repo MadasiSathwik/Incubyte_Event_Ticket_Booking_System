@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { getCustomerEventAvailability } from './eventAvailability'
 import { FALLBACK_EVENT_ARTWORK, resolveEventArtwork } from './eventArtwork'
 import {
   calculateBookingTotalDecimal,
@@ -15,10 +16,7 @@ import {
 } from './formatting'
 import type { UpcomingEvent } from './UpcomingEventsDashboard'
 
-export function hasEventStarted(startsAt: string): boolean {
-  const timestamp = Date.parse(startsAt)
-  return Number.isNaN(timestamp) ? false : timestamp <= Date.now()
-}
+export { hasEventStarted } from './eventAvailability'
 
 export function parseTicketQuantity(rawValue: string, seatsAvailable: number): number | null {
   const trimmed = rawValue.trim()
@@ -34,6 +32,7 @@ export function parseTicketQuantity(rawValue: string, seatsAvailable: number): n
 
 interface BookingDrawerProps {
   event: UpcomingEvent
+  nowMs?: number
   quantityInput: string
   isPending: boolean
   errorMessage: string | null
@@ -48,6 +47,7 @@ interface BookingDrawerProps {
  */
 export default function BookingDrawer({
   event,
+  nowMs = Date.now(),
   quantityInput,
   isPending,
   errorMessage,
@@ -62,12 +62,12 @@ export default function BookingDrawer({
   const preferredSrc = resolveEventArtwork(event.category)
   const imageSrc = failedSrc === preferredSrc ? FALLBACK_EVENT_ARTWORK : preferredSrc
 
-  const isSoldOut = event.seats_available <= 0
-  const isStarted = hasEventStarted(event.starts_at)
-  const isActionDisabled = isSoldOut || isStarted || isPending
+  const availability = getCustomerEventAvailability(event, nowMs)
+  const isActionDisabled = !availability.canBook || isPending
 
-  const validQuantity =
-    isSoldOut || isStarted ? null : parseTicketQuantity(quantityInput, event.seats_available)
+  const validQuantity = !availability.canBook
+    ? null
+    : parseTicketQuantity(quantityInput, event.seats_available)
   const numericDraft = /^\d+$/.test(quantityInput.trim()) ? Number(quantityInput.trim()) : 1
   const rawUnitPrice = formatDecimalPrice(event.ticket_price)
   const displayUnitPrice = formatIndianDecimalPrice(rawUnitPrice)
@@ -224,14 +224,22 @@ export default function BookingDrawer({
                 <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
                   Ticket price
                 </dt>
-                <dd className="mt-1 font-semibold text-amber-300">₹{displayUnitPrice}</dd>
+                <dd className="mt-1 font-semibold text-amber-300">
+                  {availability.isFree ? 'Free admission' : `₹${displayUnitPrice}`}
+                </dd>
               </div>
               <div className="min-w-0">
                 <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
                   Availability
                 </dt>
                 <dd className="mt-1 font-medium text-zinc-100">
-                  {event.seats_available} {event.seats_available === 1 ? 'seat' : 'seats'} left
+                  {availability.isStarted
+                    ? 'Booking Closed'
+                    : availability.isScheduled
+                      ? 'Coming Soon'
+                      : availability.isSoldOut
+                        ? 'Sold out'
+                        : `${availability.isLimited ? 'Limited · ' : ''}${event.seats_available} ${event.seats_available === 1 ? 'seat' : 'seats'} left`}
                 </dd>
               </div>
             </dl>
@@ -267,7 +275,7 @@ export default function BookingDrawer({
                   inputMode="numeric"
                   value={quantityInput}
                   onChange={(changeEvent) => onQuantityChange(event.id, changeEvent.target.value)}
-                  disabled={isSoldOut || isStarted}
+                  disabled={!availability.canBook}
                   readOnly={isPending}
                   className="block h-11 w-full min-w-0 rounded-xl border border-white/15 bg-[#09080f] px-3 text-center text-base font-bold text-white transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                 />
@@ -287,13 +295,21 @@ export default function BookingDrawer({
             <div className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3 text-sm text-zinc-300">
               <span>Price breakdown</span>
               <span className="font-medium text-white">
-                {validQuantity !== null ? `${validQuantity} × ₹${displayUnitPrice}` : '—'}
+                {validQuantity !== null
+                  ? availability.isFree
+                    ? `${validQuantity} × Free (₹0.00)`
+                    : `${validQuantity} × ₹${displayUnitPrice}`
+                  : '—'}
               </span>
             </div>
 
-            {(isSoldOut || isStarted) && (
-              <p className="text-xs font-medium text-zinc-400">
-                {isSoldOut ? 'Sold out — no seats remaining.' : 'This event has already started.'}
+            {!availability.canBook && (
+              <p className="text-xs font-medium text-zinc-300">
+                {availability.isStarted
+                  ? 'Booking Closed — this event has already started.'
+                  : availability.isScheduled
+                    ? 'Coming Soon — ticket sales have not opened yet.'
+                    : 'Sold out — no seats remaining.'}
               </p>
             )}
 
@@ -334,7 +350,15 @@ export default function BookingDrawer({
                 disabled={isActionDisabled}
                 className="inline-flex flex-1 items-center justify-center rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-[#09080f] transition-[background-color,transform] duration-150 hover:bg-amber-300 active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13101d] disabled:cursor-not-allowed disabled:bg-amber-400/50"
               >
-                {isPending ? 'Booking…' : 'Book'}
+                {isPending
+                  ? 'Booking…'
+                  : availability.isStarted
+                    ? 'Booking Closed'
+                    : availability.isScheduled
+                      ? 'Not Open Yet'
+                      : availability.isSoldOut
+                        ? 'Sold Out'
+                        : 'Book'}
               </button>
             </div>
           </div>

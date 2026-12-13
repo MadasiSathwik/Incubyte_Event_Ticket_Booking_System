@@ -743,12 +743,16 @@ test('12. released server response automatically enables booking without page na
 
   const fetchMock = mockCustomerReleaseFetch({
     initialEvents: [scheduledEvent],
-    onEventsGet: ({ callIndex }) => {
-      const payload =
+    onEventsGet: ({ callIndex, events: currentEvents, setEvents }) => {
+      const nextEvents =
         callIndex === 1
-          ? [scheduledEvent]
-          : [{ ...scheduledEvent, release_status: 'released' as const }]
-      return new Response(JSON.stringify(payload), {
+          ? currentEvents
+          : currentEvents.map((item) => ({
+              ...item,
+              release_status: 'released' as const,
+            }))
+      setEvents(nextEvents)
+      return new Response(JSON.stringify(nextEvents), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })
@@ -757,10 +761,28 @@ test('12. released server response automatically enables booking without page na
 
   try {
     await renderAndSignInWithFakeClock(fetchMock)
+    const initialHero = findEventContainer('Live Unlock Concert')
+    expect(within(initialHero).getAllByText(/coming soon/i).length).toBeGreaterThanOrEqual(1)
+    expect(initialHero.textContent).toContain(formatLocalDateTime(releaseIso))
+    expect(within(initialHero).queryByRole('button', { name: /^book now$/i })).toBeNull()
+    const prematureButton = within(initialHero).queryByRole('button', { name: /coming soon|not.*open/i })
+    if (prematureButton) {
+      expect((prematureButton as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(prematureButton)
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(findBookCalls(fetchMock)).toHaveLength(0)
+
+    await advanceFakeTime(19_000)
+    expect(findEventGetCalls(fetchMock)).toHaveLength(1)
     expect(within(findEventContainer('Live Unlock Concert')).queryByRole('button', { name: /^book now$/i })).toBeNull()
 
-    await advanceFakeTime(20_000)
+    await advanceFakeTime(1_000)
     await flushFakeRenderCycles(3)
+
+    const refreshCalls = findEventGetCalls(fetchMock)
+    expect(refreshCalls.length).toBeGreaterThanOrEqual(2)
+    expect(parseRequestUrl(refreshCalls[1][0]).searchParams.get('include_release')).toBe('true')
 
     const hero = findEventContainer('Live Unlock Concert')
     expect(hero.textContent).not.toMatch(/coming soon/i)
@@ -772,8 +794,17 @@ test('12. released server response automatically enables booking without page na
     fireEvent.click(within(drawer).getByRole('button', { name: /^book$/i }))
     await flushFakeRenderCycles(3)
 
-    expect(findBookCalls(fetchMock, 42)).toHaveLength(1)
-    expect(screen.getByRole('status').textContent).toMatch(/\b901\b/)
+    const bookCalls = findBookCalls(fetchMock, 42)
+    expect(bookCalls).toHaveLength(1)
+    expect(JSON.parse(String(bookCalls[0][1]?.body))).toEqual({
+      tickets: 1,
+      expected_ticket_price: '249.50',
+    })
+    expect(getCallHeaders(bookCalls[0]).get('idempotency-key')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const confirmation = screen.getByRole('status')
+    expect(confirmation.textContent).toMatch(/Live Unlock Concert/)
+    expect(confirmation.textContent).toMatch(/\b901\b/)
   } finally {
     fetchMock.mockRestore()
   }

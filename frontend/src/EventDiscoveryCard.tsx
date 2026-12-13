@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { hasEventStarted } from './BookingDrawer'
+import { getCustomerEventAvailability } from './eventAvailability'
 import { FALLBACK_EVENT_ARTWORK, resolveEventArtwork } from './eventArtwork'
 import { formatIndianDecimalPrice, formatLocalDateTime } from './formatting'
 import type { UpcomingEvent } from './UpcomingEventsDashboard'
 
 interface EventDiscoveryCardProps {
   event: UpcomingEvent
+  nowMs?: number
   bookingError: string | null
   isAnyBookingPending: boolean
   onBookNow: (event: UpcomingEvent, triggerElement: HTMLElement | null) => void
@@ -32,6 +33,7 @@ function formatSeatsLabel(seatsAvailable: number): string {
  */
 export default function EventDiscoveryCard({
   event,
+  nowMs = Date.now(),
   bookingError,
   isAnyBookingPending,
   onBookNow,
@@ -41,9 +43,15 @@ export default function EventDiscoveryCard({
   const imageSrc = failedSrc === preferredSrc ? FALLBACK_EVENT_ARTWORK : preferredSrc
 
   const dateBadge = formatCardDateBadge(event.starts_at)
-  const isSoldOut = event.seats_available <= 0
-  const isStarted = hasEventStarted(event.starts_at)
-  const isActionDisabled = isSoldOut || isStarted || isAnyBookingPending
+  const availability = getCustomerEventAvailability(event, nowMs)
+  const isActionDisabled = !availability.canBook || isAnyBookingPending
+  const actionLabel = availability.isStarted
+    ? 'Booking Closed'
+    : availability.isScheduled
+      ? 'Not Open Yet'
+      : availability.isSoldOut
+        ? 'Sold Out'
+        : 'Book Now'
 
   return (
     <li className="event-card-reveal flex min-w-0">
@@ -101,6 +109,39 @@ export default function EventDiscoveryCard({
                 </dd>
               </div>
             </dl>
+
+            {availability.isLimited && (
+              <p className="inline-flex items-center rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-amber-200 uppercase">
+                Limited availability
+              </p>
+            )}
+
+            {availability.isScheduled && !availability.isStarted && (
+              <div className="space-y-1.5 rounded-xl border border-violet-400/30 bg-violet-950/35 px-3 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-full bg-violet-500/80 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.14em] text-white uppercase">
+                    Coming Soon
+                  </span>
+                  {availability.countdownLabel !== null && (
+                    <span className="font-mono text-xs font-bold text-amber-300">
+                      <span className="sr-only">Opens in </span>
+                      {availability.countdownLabel}{' '}
+                    </span>
+                  )}
+                </div>
+                {availability.formattedReleaseDateTime !== null && (
+                  <p className="text-zinc-200">
+                    Tickets open{' '}
+                    <time
+                      dateTime={availability.bookingOpensAt ?? undefined}
+                      className="font-semibold text-amber-200"
+                    >
+                      {availability.formattedReleaseDateTime}
+                    </time>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -116,17 +157,23 @@ export default function EventDiscoveryCard({
 
           <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
             <div>
-              <p className="inline-flex items-baseline gap-0.5 text-lg font-black text-amber-300">
-                <span className="sr-only">INR </span>
-                <span aria-hidden="true">₹</span>
-                <span>{formatIndianDecimalPrice(event.ticket_price)}</span>
-              </p>
+              {availability.isFree ? (
+                <p className="text-base font-black text-amber-300">Free admission</p>
+              ) : (
+                <p className="inline-flex items-baseline gap-0.5 text-lg font-black text-amber-300">
+                  <span className="sr-only">INR </span>
+                  <span aria-hidden="true">₹</span>
+                  <span>{formatIndianDecimalPrice(event.ticket_price)}</span>
+                </p>
+              )}
               <p className="text-xs font-medium text-zinc-400">
-                {isSoldOut
-                  ? 'Sold out'
-                  : isStarted
-                    ? 'Event started'
-                    : formatSeatsLabel(event.seats_available)}
+                {availability.isStarted
+                  ? 'Event started'
+                  : availability.isScheduled
+                    ? 'Sales not open yet'
+                    : availability.isSoldOut
+                      ? 'Sold out'
+                      : formatSeatsLabel(event.seats_available)}
               </p>
             </div>
 
@@ -136,7 +183,7 @@ export default function EventDiscoveryCard({
               onClick={(clickEvent) => onBookNow(event, clickEvent.currentTarget)}
               className="inline-flex shrink-0 items-center justify-center rounded-full bg-amber-400 px-4 py-2 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-[background-color,transform] duration-150 hover:bg-amber-300 active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f] disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-300"
             >
-              {isSoldOut ? 'Sold Out' : isStarted ? 'Started' : 'Book Now'}
+              {actionLabel}
             </button>
           </div>
         </div>
