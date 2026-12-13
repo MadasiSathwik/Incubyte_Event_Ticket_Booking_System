@@ -158,6 +158,15 @@ class BookingListItem(BaseModel):
     status: str
 
 
+class CustomerBookingDetails(BookingListItem):
+    event_code: str
+    event_name: str
+    category: str
+    venue: str
+    starts_at: str
+    can_cancel: bool
+
+
 class AdminBookingListItem(BookingListItem):
     customer_email: str
     event_code: str
@@ -824,39 +833,60 @@ def book_event(
     return {"id": booking_id}
 
 
+def _cancellation_conflict_detail(booking_status: str, starts_at: str, now: datetime) -> str | None:
+    if booking_status != "confirmed":
+        return "Booking is already cancelled" if booking_status == "cancelled" else "Booking is not confirmed"
+    if datetime.fromisoformat(starts_at) <= now:
+        return "Event has already started"
+    return None
+
+
 @app.get("/api/bookings/me")
 def list_my_bookings(
+    response: Response,
     customer_email: Annotated[str, Depends(require_customer)],
-) -> list[BookingListItem]:
+    include_event: bool = False,
+) -> list[CustomerBookingDetails | BookingListItem]:
+    response.headers.update(AUTH_NO_STORE)
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
-        if not _table_exists(connection, "bookings"):
+        if not _table_exists(connection, "bookings") or (include_event and not _table_exists(connection, "events")):
             return []
 
+        event_columns = (
+            ", events.event_code, events.name AS event_name, events.category, events.venue, events.starts_at"
+            if include_event else ""
+        )
+        event_join = "JOIN events ON events.id = bookings.event_id" if include_event else ""
         connection.row_factory = sqlite3.Row
         bookings = connection.execute(
-            """SELECT id, event_id, tickets, total_price_minor_units, booked_at, status
+            f"""SELECT bookings.id, bookings.event_id, bookings.tickets, bookings.total_price_minor_units,
+                       bookings.booked_at, bookings.status{event_columns}
                FROM bookings
-               WHERE user_email = ?
-               ORDER BY booked_at DESC, id DESC""",
+               {event_join}
+               WHERE bookings.user_email = ?
+               ORDER BY bookings.booked_at DESC, bookings.id DESC""",
             (customer_email,),
         ).fetchall()
 
-    return [
-        BookingListItem(
-            id=booking["id"],
-            event_id=booking["event_id"],
-            tickets=booking["tickets"],
-            total_price=Decimal(booking["total_price_minor_units"]).scaleb(-2),
-            booked_at=booking["booked_at"],
-            status=booking["status"],
-        )
-        for booking in bookings
-    ]
+    now = datetime.now(UTC)
+    result: list[CustomerBookingDetails | BookingListItem] = []
+    for booking in bookings:
+        fields = dict(booking)
+        fields["total_price"] = Decimal(fields.pop("total_price_minor_units")).scaleb(-2)
+        if include_event:
+            can_cancel = _cancellation_conflict_detail(booking["status"], booking["starts_at"], now) is None
+            result.append(CustomerBookingDetails(**fields, can_cancel=can_cancel))
+        else:
+            result.append(BookingListItem(**fields))
+    return result
 
 
 @app.get("/api/admin/bookings")
-def list_admin_bookings(_email: Annotated[str, Depends(require_admin)]) -> list[AdminBookingListItem]:
+def list_admin_bookings(
+    response: Response, _email: Annotated[str, Depends(require_admin)]
+) -> list[AdminBookingListItem]:
+    response.headers.update(AUTH_NO_STORE)
     database_path = os.getenv("TICKETS_DB_PATH", "tickets.sqlite3")
     with closing(sqlite3.connect(database_path)) as connection:
         if not _table_exists(connection, "bookings") or not _table_exists(connection, "events"):
@@ -916,15 +946,9 @@ def cancel_booking(
             raise booking_not_found
 
         event_id, tickets, booking_status, starts_at = booking
-        if booking_status != "confirmed":
-            detail = (
-                "Booking is already cancelled"
-                if booking_status == "cancelled"
-                else "Booking is not confirmed"
-            )
+        detail = _cancellation_conflict_detail(booking_status, starts_at, datetime.now(UTC))
+        if detail is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
-        if starts_at <= datetime.now(UTC).isoformat():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Event has already started")
 
         updated_booking = connection.execute(
             "UPDATE bookings SET status = 'cancelled' WHERE id = ? AND user_email = ?",
