@@ -1060,7 +1060,7 @@ export default function UpcomingEventsDashboard({
 
       <h2
         id="upcoming-events-heading"
-        className="text-xs font-bold tracking-[0.22em] text-zinc-400 uppercase"
+        className="text-sm font-semibold tracking-wide text-[#A3ADC2]"
       >
         Upcoming events
       </h2>
@@ -1068,7 +1068,7 @@ export default function UpcomingEventsDashboard({
       {dashboardBookingAlert !== null && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-sm text-rose-200"
+          className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-4 py-3 text-sm text-[#FECDD3]"
         >
           {dashboardBookingAlert}
         </div>
@@ -1079,31 +1079,46 @@ export default function UpcomingEventsDashboard({
           key={bookingConfirmation.bookingId}
           role="status"
           aria-live="polite"
-          className="ticket-stub-reveal relative overflow-hidden rounded-2xl border border-amber-400/45 bg-[#16130f] p-5 shadow-[0_20px_50px_-24px_rgba(245,158,11,0.35)]"
+          className="ticket-stub-reveal relative overflow-hidden rounded-2xl border border-[#34D399]/35 bg-[#161C30] p-5 shadow-[0_20px_50px_-24px_rgba(52,211,153,0.28)]"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-                Booking Confirmed{' '}
-              </p>
-              <p className="mt-1 text-lg font-extrabold tracking-tight text-[#faf7f2]">
-                {bookingConfirmation.eventName}{' '}
-              </p>
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#34D399]/40 bg-[#34D399]/15 text-[#34D399]"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path
+                    d="M5 13l4 4L19 7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="success-check-draw"
+                  />
+                </svg>
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#34D399]">
+                  Booking Confirmed{' '}
+                </p>
+                <p className="mt-0.5 text-lg font-bold tracking-tight text-[#F8FAFC]">
+                  {bookingConfirmation.eventName}{' '}
+                </p>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-5 border-t border-dashed border-amber-400/30 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
+            <div className="flex flex-wrap items-center gap-5 border-t border-dashed border-white/15 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
               <div>
-                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                <span className="block text-xs font-medium text-[#94A3B8]">
                   Booking ID{' '}
                 </span>
-                <span className="font-mono text-base font-bold text-amber-300">
+                <span className="font-mono text-base font-bold text-[#A78BFA] tabular-nums">
                   #{bookingConfirmation.bookingId}{' '}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                <span className="block text-xs font-medium text-[#94A3B8]">
                   Tickets{' '}
                 </span>
-                <span className="font-semibold text-[#faf7f2]">
+                <span className="font-semibold text-[#F8FAFC]">
                   {bookingConfirmation.tickets}{' '}
                   {bookingConfirmation.tickets === 1 ? 'ticket' : 'tickets'}
                 </span>
@@ -1114,25 +1129,38 @@ export default function UpcomingEventsDashboard({
       )}
 
       {state.status === 'loading' && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-12 text-center"
-        >
-          <p className="text-sm font-medium text-amber-200">Loading upcoming events…</p>
+        <div role="status" aria-live="polite" aria-busy="true" className="space-y-6">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-4 text-center">
+            <p className="text-sm font-medium text-[#A78BFA]">Loading upcoming events…</p>
+          </div>
+          <div aria-hidden="true" className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((skeletonIdx) => (
+              <div
+                key={skeletonIdx}
+                className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#161C30]"
+              >
+                <div className="skeleton-shimmer aspect-video w-full" />
+                <div className="space-y-3 p-5">
+                  <div className="skeleton-shimmer h-5 w-3/4 rounded-md" />
+                  <div className="skeleton-shimmer h-4 w-1/2 rounded-md" />
+                  <div className="skeleton-shimmer h-4 w-2/3 rounded-md" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {state.status === 'error' && (
         <div
           role="alert"
-          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/40 px-6 py-5 sm:flex-row sm:items-center"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-6 py-5 sm:flex-row sm:items-center"
         >
-          <p className="text-sm text-rose-200">{state.message}</p>
+          <p className="text-sm text-[#FECDD3]">{state.message}</p>
           <button
             type="button"
             onClick={handleRetry}
-            className="inline-flex shrink-0 items-center justify-center rounded-full bg-amber-400 px-5 py-2 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            className="btn-primary-gradient inline-flex shrink-0 items-center justify-center rounded-xl px-5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
           >
             Retry
           </button>
@@ -1140,10 +1168,10 @@ export default function UpcomingEventsDashboard({
       )}
 
       {state.status === 'loaded' && state.events.length === 0 && (
-        <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#14111f] px-6 py-14 text-center">
+        <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-[#161C30] px-6 py-14 text-center">
           <div
             aria-hidden="true"
-            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-br from-fuchsia-500/20 via-violet-500/15 to-amber-400/20 text-amber-300"
+            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#A78BFA]/25 bg-gradient-to-br from-[#6D4AFF]/25 via-[#5341CF]/20 to-[#22D3EE]/20 text-[#A78BFA]"
           >
             <svg
               viewBox="0 0 24 24"
@@ -1161,12 +1189,12 @@ export default function UpcomingEventsDashboard({
               <path d="m20.5 19.5-2.2-2.2" />
             </svg>
           </div>
-          <p className="text-lg font-bold tracking-tight text-white">
+          <p className="text-lg font-bold tracking-tight text-[#F8FAFC]">
             {hasActiveFilters(activeRequest.filters)
               ? 'No upcoming events match your search filters.'
               : 'No upcoming events yet.'}
           </p>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-zinc-400">
+          <p className="mx-auto mt-1.5 max-w-md text-sm text-[#A3ADC2]">
             {hasActiveFilters(activeRequest.filters)
               ? 'Adjust your event name, venue, category, date, or price criteria, or clear your filters to explore all scheduled live dates.'
               : 'Check back soon as newly announced live dates are added to the schedule.'}
@@ -1176,7 +1204,7 @@ export default function UpcomingEventsDashboard({
               <button
                 type="button"
                 onClick={handleClearFilters}
-                className="inline-flex items-center justify-center rounded-full bg-amber-400 px-5 py-2.5 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f]"
+                className="btn-primary-gradient inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30]"
               >
                 Clear filters
               </button>
@@ -1213,20 +1241,21 @@ export default function UpcomingEventsDashboard({
           {remainingEvents.length > 0 && (
             <section aria-label="More upcoming events" className="space-y-5">
               <div className="flex items-baseline justify-between gap-4">
-                <h3 className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                <h3 className="text-lg font-bold tracking-tight text-[#F8FAFC] sm:text-xl">
                   More upcoming events
                 </h3>
-                <span className="text-xs font-medium text-zinc-400">
+                <span className="text-xs font-medium text-[#94A3B8]">
                   {remainingEvents.length}{' '}
                   {remainingEvents.length === 1 ? 'more event' : 'more events'}
                 </span>
               </div>
 
               <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {remainingEvents.map((event) => (
+                {remainingEvents.map((event, index) => (
                   <EventDiscoveryCard
                     key={event.id}
                     event={event}
+                    cardIndex={index}
                     nowMs={nowMs}
                     bookingError={
                       selectedDrawerEvent?.id === event.id

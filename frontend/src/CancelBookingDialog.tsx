@@ -90,7 +90,7 @@ export default function CancelBookingDialog({
 
   return createPortal(
     <div
-      className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-[#080B14]/75 p-4 backdrop-blur-sm"
       onClick={(event) => {
         if (event.target === event.currentTarget && !isCancelling) {
           onKeepBooking()
@@ -104,26 +104,24 @@ export default function CancelBookingDialog({
         aria-labelledby="cancel-booking-dialog-title"
         aria-describedby="cancel-booking-dialog-description"
         onKeyDown={handleDialogKeyDown}
-        className="cancel-dialog-reveal w-full max-w-md rounded-2xl border border-white/15 bg-[#13101d] p-6 shadow-[0_32px_90px_-24px_rgba(0,0,0,0.95)]"
+        className="cancel-dialog-reveal w-full max-w-md rounded-2xl border border-white/12 bg-[#161C30] p-6 shadow-[0_32px_90px_-24px_rgba(8,11,20,0.96)]"
       >
-        <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-          Confirm Cancellation
-        </p>
+        <p className="text-xs font-semibold text-[#FB7185]">Confirm Cancellation</p>
         <h3
           id="cancel-booking-dialog-title"
-          className="mt-1.5 break-words text-xl font-black tracking-tight text-white"
+          className="mt-1.5 break-words text-xl font-bold tracking-tight text-[#F8FAFC]"
         >
           Cancel booking #{booking.id}?
         </h3>
 
-        <div className="mt-3 rounded-xl border border-white/10 bg-[#0d0b14] px-4 py-3 text-sm">
-          <p className="break-words font-semibold text-amber-300">{eventTitle}</p>
-          <p className="mt-1 text-xs text-zinc-300">
+        <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#101525] px-4 py-3 text-sm">
+          <p className="break-words font-semibold text-[#A78BFA]">{eventTitle}</p>
+          <p className="mt-1 text-xs text-[#A3ADC2]">
             Booking #{booking.id} · {formatTicketQuantity(booking.tickets)} ·{' '}
             {formatTicketTotalDisplay(booking.total_price)}
           </p>
           {typeof booking.starts_at === 'string' && booking.starts_at.trim().length > 0 && (
-            <p className="mt-1 text-xs text-zinc-400">
+            <p className="mt-1 text-xs text-[#94A3B8]">
               <time dateTime={booking.starts_at}>{formatLocalDateTime(booking.starts_at)}</time>
             </p>
           )}
@@ -131,7 +129,7 @@ export default function CancelBookingDialog({
 
         <p
           id="cancel-booking-dialog-description"
-          className="mt-3 text-sm leading-relaxed text-zinc-300"
+          className="mt-3 text-sm leading-relaxed text-[#A3ADC2]"
         >
           This cancels booking #{booking.id} for {eventTitle} ({formatTicketQuantity(booking.tickets)})
           and releases those seats for other guests. Cancelled tickets are permanently void and cannot
@@ -141,7 +139,7 @@ export default function CancelBookingDialog({
         {errorMessage !== null && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/45 px-3.5 py-2.5 text-sm text-rose-200"
+            className="mt-4 rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
           >
             {errorMessage}
           </div>
@@ -153,7 +151,7 @@ export default function CancelBookingDialog({
             type="button"
             disabled={isCancelling}
             onClick={onKeepBooking}
-            className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-transparent px-4 py-2.5 text-sm font-semibold text-zinc-200 transition-colors duration-150 hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13101d] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-[#1C2440] px-4 py-2.5 text-sm font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#253054] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:opacity-60"
           >
             Keep booking
           </button>
@@ -161,7 +159,7 @@ export default function CancelBookingDialog({
             type="button"
             disabled={isCancelling}
             onClick={onConfirmCancellation}
-            className="inline-flex items-center justify-center rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-[#09080f] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13101d] disabled:cursor-not-allowed disabled:bg-amber-400/55"
+            className="inline-flex items-center justify-center rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-rose-500 active:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:bg-rose-600/55"
           >
             {isCancelling ? 'Cancelling…' : 'Confirm cancellation'}
           </button>

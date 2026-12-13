@@ -26,8 +26,8 @@ function getCustomerInitials(email: string | null): string {
 }
 
 /**
- * Transparent customer navigation bar spanning up to 1520px with ticket logo mark,
- * Explore Events / My Bookings switchers, accessible profile dropdown, and mobile drawer.
+ * Sticky customer header spanning up to 1520px with translucent dark blur, notched ticket
+ * brand mark, animated active route indicator, accessible profile menu, and mobile drawer.
  */
 export default function CustomerHeader({
   activeView,
@@ -86,10 +86,10 @@ export default function CustomerHeader({
   }, [isAccountMenuOpen, isMobileMenuOpen])
 
   const navLinkClass = (isActive: boolean) =>
-    `rounded-full px-4 py-2 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f] ${
+    `relative rounded-xl px-4 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14] ${
       isActive
-        ? 'bg-amber-400 text-[#09080f] shadow-[0_8px_22px_-10px_rgba(251,191,36,0.85)]'
-        : 'text-zinc-200 hover:bg-white/8 hover:text-white'
+        ? 'bg-[#1C2440] text-[#F8FAFC] ring-1 ring-[#6D4AFF]/45 shadow-[0_8px_22px_-12px_rgba(109,74,255,0.65)]'
+        : 'text-[#A3ADC2] hover:bg-[#161C30] hover:text-[#F8FAFC]'
     }`
 
   const initials = getCustomerInitials(customerEmail)
@@ -102,12 +102,12 @@ export default function CustomerHeader({
   }
 
   return (
-    <header className="relative z-30 w-full bg-transparent">
-      <div className="mx-auto flex w-full max-w-[1520px] items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10 xl:px-14">
+    <header className="sticky top-0 z-30 w-full border-b border-white/[0.08] bg-[#080B14]/88 backdrop-blur-md">
+      <div className="mx-auto flex w-full max-w-[1520px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-10 xl:px-14">
         <div className="flex min-w-0 items-center gap-3">
           <TicketBrandLogo />
           <div className="min-w-0">
-            <h1 className="truncate text-base font-black tracking-[-0.025em] text-white uppercase sm:text-xl">
+            <h1 className="truncate text-base font-bold tracking-tight text-[#F8FAFC] sm:text-xl">
               Event Ticket Booking
             </h1>
           </div>
@@ -120,7 +120,13 @@ export default function CustomerHeader({
             onClick={() => selectAndCloseMenus('events')}
             className={navLinkClass(activeView === 'events')}
           >
-            Explore Events
+            <span>Explore Events</span>
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute right-3 bottom-0.5 left-3 h-0.5 origin-center rounded-full bg-gradient-to-r from-[#6D4AFF] to-[#22D3EE] transition-all duration-200 ${
+                activeView === 'events' ? 'scale-x-100 opacity-100' : 'scale-x-0 opacity-0'
+              }`}
+            />
           </button>
           <button
             type="button"
@@ -128,7 +134,13 @@ export default function CustomerHeader({
             onClick={() => selectAndCloseMenus('bookings')}
             className={navLinkClass(activeView === 'bookings')}
           >
-            My Bookings
+            <span>My Bookings</span>
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute right-3 bottom-0.5 left-3 h-0.5 origin-center rounded-full bg-gradient-to-r from-[#6D4AFF] to-[#22D3EE] transition-all duration-200 ${
+                activeView === 'bookings' ? 'scale-x-100 opacity-100' : 'scale-x-0 opacity-0'
+              }`}
+            />
           </button>
 
           <div ref={accountMenuContainerRef} className="relative ml-2">
@@ -140,11 +152,11 @@ export default function CustomerHeader({
               aria-controls="customer-account-menu"
               aria-label={customerEmail ? `Account menu for ${customerEmail}` : 'Account menu'}
               onClick={() => setIsAccountMenuOpen((prev) => !prev)}
-              className="inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/5 py-1 pr-3 pl-1 text-xs font-medium text-zinc-100 transition-colors duration-150 hover:border-amber-400/60 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f]"
+              className="inline-flex items-center gap-2.5 rounded-full border border-white/12 bg-[#101525] py-1 pr-3 pl-1 text-xs font-medium text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#161C30] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14]"
             >
               <span
                 aria-hidden="true"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500/40 via-violet-500/35 to-amber-400/40 text-[11px] font-bold tracking-tight text-white"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#6D4AFF] to-[#22D3EE] text-[11px] font-bold tracking-tight text-white"
               >
                 {initials}
               </span>
@@ -157,7 +169,7 @@ export default function CustomerHeader({
                 stroke="currentColor"
                 strokeWidth="1.75"
                 aria-hidden="true"
-                className={`text-zinc-400 transition-transform duration-150 ${isAccountMenuOpen ? 'rotate-180' : ''}`}
+                className={`text-[#94A3B8] transition-transform duration-150 ${isAccountMenuOpen ? 'rotate-180' : ''}`}
               >
                 <path d="M5 7.5 10 12.5 15 7.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -168,14 +180,14 @@ export default function CustomerHeader({
                 id="customer-account-menu"
                 role="region"
                 aria-label="Customer account menu"
-                className="auth-panel-switch absolute right-0 mt-2 w-64 rounded-2xl border border-white/15 bg-[#161322] p-3.5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.95)]"
+                className="auth-panel-switch absolute right-0 mt-2 w-64 rounded-2xl border border-white/12 bg-[#1C2440] p-3.5 shadow-[0_24px_64px_-16px_rgba(8,11,20,0.95)]"
               >
                 <div className="border-b border-white/10 pb-3">
-                  <p className="text-[10px] font-semibold tracking-[0.2em] text-amber-300 uppercase">
-                    Signed in
-                  </p>
+                  <p className="text-xs font-semibold text-[#22D3EE]">Signed in</p>
                   {customerEmail !== null && (
-                    <p className="mt-1 truncate text-sm font-medium text-white">{customerEmail}</p>
+                    <p className="mt-1 truncate text-sm font-medium text-[#F8FAFC]">
+                      {customerEmail}
+                    </p>
                   )}
                 </div>
                 <div className="pt-3">
@@ -186,7 +198,7 @@ export default function CustomerHeader({
                       setIsAccountMenuOpen(false)
                       onSignOut()
                     }}
-                    className="inline-flex w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold tracking-wide text-zinc-100 uppercase transition-colors duration-150 hover:border-amber-400/60 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#161322] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex w-full items-center justify-center rounded-xl border border-white/12 bg-[#101525] px-3 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#161C30] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1C2440] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {isSigningOut ? 'Signing out…' : 'Sign out'}
                   </button>
@@ -203,7 +215,7 @@ export default function CustomerHeader({
           aria-controls="customer-mobile-nav"
           aria-label="Navigation menu"
           onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-zinc-100 transition-colors duration-150 hover:border-amber-400/60 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f] md:hidden"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/12 bg-[#101525] text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:text-[#A78BFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14] md:hidden"
         >
           {isMobileMenuOpen ? (
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -221,7 +233,7 @@ export default function CustomerHeader({
         <nav
           id="customer-mobile-nav"
           aria-label="Mobile navigation"
-          className="auth-panel-switch mx-4 mb-2 rounded-2xl border border-white/12 bg-[#161322] p-4 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.95)] sm:mx-6 md:hidden"
+          className="auth-panel-switch mx-4 mb-3 rounded-2xl border border-white/12 bg-[#161C30] p-4 shadow-[0_24px_64px_-16px_rgba(8,11,20,0.95)] sm:mx-6 md:hidden"
         >
           <div className="space-y-2">
             <button
@@ -246,11 +258,11 @@ export default function CustomerHeader({
             <div className="flex min-w-0 items-center gap-2.5">
               <span
                 aria-hidden="true"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500/40 via-violet-500/35 to-amber-400/40 text-xs font-bold text-white"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6D4AFF] to-[#22D3EE] text-xs font-bold text-white"
               >
                 {initials}
               </span>
-              <span className="truncate text-xs text-zinc-300">{customerEmail ?? 'Signed in'}</span>
+              <span className="truncate text-xs text-[#A3ADC2]">{customerEmail ?? 'Signed in'}</span>
             </div>
             <button
               type="button"
@@ -259,7 +271,7 @@ export default function CustomerHeader({
                 setIsMobileMenuOpen(false)
                 onSignOut()
               }}
-              className="shrink-0 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-zinc-100 uppercase transition-colors duration-150 hover:border-amber-400/60 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#161322] disabled:cursor-not-allowed disabled:opacity-60"
+              className="shrink-0 rounded-xl border border-white/12 bg-[#1C2440] px-3.5 py-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:text-[#A78BFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSigningOut ? 'Signing out…' : 'Sign out'}
             </button>

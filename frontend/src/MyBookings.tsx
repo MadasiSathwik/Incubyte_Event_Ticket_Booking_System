@@ -461,18 +461,16 @@ export default function MyBookings({
       aria-labelledby="my-bookings-heading"
       className="dashboard-reveal w-full space-y-6 pt-2"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/90 uppercase">
-            Digital Ticket Wallet
-          </p>
+          <p className="text-xs font-semibold text-[#22D3EE]">Digital Ticket Wallet</p>
           <h2
             id="my-bookings-heading"
-            className="mt-1.5 text-2xl font-black tracking-[-0.03em] text-white uppercase sm:text-3xl"
+            className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl"
           >
             My Bookings
           </h2>
-          <p className="mt-1 text-sm text-zinc-400">
+          <p className="mt-1 text-sm text-[#A3ADC2]">
             View and manage your confirmed, past, and cancelled event tickets.
           </p>
         </div>
@@ -480,7 +478,7 @@ export default function MyBookings({
         <button
           type="button"
           onClick={onBackToEvents}
-          className="inline-flex shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold tracking-wider text-amber-200 uppercase transition-colors duration-150 hover:border-amber-400/70 hover:bg-amber-400/10 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f]"
+          className="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-[#1C2440] px-4 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#253054] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14]"
         >
           Back to events
         </button>
@@ -492,9 +490,22 @@ export default function MyBookings({
           tabIndex={-1}
           role="status"
           aria-live="polite"
-          className="ticket-stub-reveal rounded-2xl border border-emerald-400/35 bg-[#141a1d] px-5 py-4 text-sm font-medium text-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="ticket-stub-reveal flex items-center gap-3 rounded-2xl border border-[#34D399]/35 bg-[#161C30] px-5 py-4 text-sm font-medium text-[#A7F3D0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
         >
-          {feedbackNotice}
+          <span
+            aria-hidden="true"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#34D399]/15 text-[#34D399]"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path
+                d="M5 13l4 4L19 7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="success-check-draw"
+              />
+            </svg>
+          </span>
+          <span>{feedbackNotice}</span>
         </div>
       )}
 
@@ -503,32 +514,44 @@ export default function MyBookings({
           ref={actionAlertRef}
           tabIndex={-1}
           role="alert"
-          className="rounded-2xl border border-rose-500/40 bg-rose-950/40 px-5 py-4 text-sm text-rose-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="rounded-2xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-5 py-4 text-sm text-[#FECDD3] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
         >
           {actionAlert}
         </div>
       )}
 
       {state.status === 'loading' && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-12 text-center"
-        >
-          <p className="text-sm font-medium text-amber-200">Loading your digital tickets…</p>
+        <div role="status" aria-live="polite" aria-busy="true" className="space-y-5">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-4 text-center">
+            <p className="text-sm font-medium text-[#A78BFA]">Loading your digital tickets…</p>
+          </div>
+          <div aria-hidden="true" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {[0, 1].map((skeletonIdx) => (
+              <div
+                key={skeletonIdx}
+                className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#161C30]"
+              >
+                <div className="skeleton-shimmer h-36 w-full" />
+                <div className="space-y-3 p-5">
+                  <div className="skeleton-shimmer h-5 w-2/3 rounded-md" />
+                  <div className="skeleton-shimmer h-4 w-1/2 rounded-md" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {state.status === 'error' && (
         <div
           role="alert"
-          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/40 px-6 py-5 sm:flex-row sm:items-center"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-6 py-5 sm:flex-row sm:items-center"
         >
-          <p className="text-sm text-rose-200">{state.message}</p>
+          <p className="text-sm text-[#FECDD3]">{state.message}</p>
           <button
             type="button"
             onClick={handleRetry}
-            className="inline-flex shrink-0 items-center justify-center rounded-full bg-amber-400 px-5 py-2 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f]"
+            className="btn-primary-gradient inline-flex shrink-0 items-center justify-center rounded-xl px-5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30]"
           >
             Retry
           </button>
@@ -536,8 +559,8 @@ export default function MyBookings({
       )}
 
       {state.status === 'loaded' && loadedBookings.length === 0 && (
-        <div className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-12 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/25 bg-amber-400/10 text-amber-300">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-12 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#A78BFA]/25 bg-gradient-to-br from-[#6D4AFF]/25 via-[#5341CF]/20 to-[#22D3EE]/20 text-[#A78BFA]">
             <svg
               viewBox="0 0 24 24"
               width="22"
@@ -551,14 +574,14 @@ export default function MyBookings({
               <path d="M9 12h6" strokeLinecap="round" />
             </svg>
           </div>
-          <p className="mt-4 text-lg font-bold text-white">You have no bookings yet.</p>
-          <p className="mt-1.5 text-sm text-zinc-400">
+          <p className="mt-4 text-lg font-bold text-[#F8FAFC]">You have no bookings yet.</p>
+          <p className="mt-1.5 text-sm text-[#A3ADC2]">
             Discover upcoming live shows and reserve digital tickets in moments.
           </p>
           <button
             type="button"
             onClick={onBackToEvents}
-            className="mt-6 inline-flex items-center justify-center rounded-full bg-amber-400 px-6 py-2.5 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f]"
+            className="btn-primary-gradient mt-6 inline-flex items-center justify-center rounded-xl px-6 py-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30]"
           >
             Explore Events
           </button>
@@ -581,16 +604,16 @@ export default function MyBookings({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => setActiveFilter(option.key)}
-                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold tracking-wide transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f] ${
+                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14] ${
                     isSelected
-                      ? 'bg-amber-400 text-[#09080f] shadow-[0_8px_22px_-10px_rgba(251,191,36,0.85)]'
-                      : 'border border-white/12 bg-[#14111f] text-zinc-200 hover:border-amber-400/50 hover:text-white'
+                      ? 'btn-primary-gradient ring-1 ring-[#A78BFA]/55'
+                      : 'border border-white/[0.08] bg-[#161C30] text-[#A3ADC2] hover:border-[#A78BFA]/35 hover:bg-[#1C2440] hover:text-[#F8FAFC]'
                   }`}
                 >
                   <span>{option.label}</span>
                   <span
                     className={`inline-flex min-w-[1.4rem] items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold ${
-                      isSelected ? 'bg-[#09080f]/15 text-[#09080f]' : 'bg-white/8 text-amber-300'
+                      isSelected ? 'bg-white/20 text-white' : 'bg-[#101525] text-[#A78BFA]'
                     }`}
                   >
                     {count}
@@ -601,9 +624,9 @@ export default function MyBookings({
           </div>
 
           {filteredBookings.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#14111f] px-6 py-10 text-center">
-              <p className="text-base font-bold text-white">{emptyFilterCopy.title}</p>
-              <p className="mt-1.5 text-sm text-zinc-400">{emptyFilterCopy.detail}</p>
+            <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-10 text-center">
+              <p className="text-base font-bold text-[#F8FAFC]">{emptyFilterCopy.title}</p>
+              <p className="mt-1.5 text-sm text-[#A3ADC2]">{emptyFilterCopy.detail}</p>
             </div>
           ) : (
             <ul
@@ -613,10 +636,11 @@ export default function MyBookings({
                   : 'grid grid-cols-1 gap-6 lg:grid-cols-2'
               }
             >
-              {filteredBookings.map((booking) => (
+              {filteredBookings.map((booking, index) => (
                 <BookingTicketCard
                   key={booking.id}
                   booking={booking}
+                  cardIndex={index}
                   presentation={classifyBooking(booking, nowMs)}
                   canCancel={isBookingCancellable(booking, nowMs, blockedIds)}
                   ineligibleReason={ineligibleReasons[booking.id] ?? null}

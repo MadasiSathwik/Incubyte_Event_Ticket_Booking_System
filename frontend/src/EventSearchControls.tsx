@@ -12,7 +12,7 @@ export interface EventSearchFilters {
 }
 
 const ADVANCED_INPUT_CLASS_NAME =
-  'mt-1.5 block w-full min-w-0 rounded-xl border border-white/12 bg-[#09080f] px-3 py-2 text-base text-white placeholder:text-zinc-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm'
+  'mt-1.5 block w-full min-w-0 rounded-xl border border-slate-700/80 bg-[#080B14]/85 px-3 py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8]/65 transition-colors duration-150 hover:border-slate-500/80 focus:border-[#6D4AFF] focus:bg-[#101525] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/70 sm:text-sm'
 
 const ADVANCED_FILTER_FIELDS: ReadonlyArray<{
   key: Exclude<keyof EventSearchFilters, 'name'>
@@ -164,8 +164,8 @@ interface EventSearchControlsProps {
 }
 
 /**
- * Integrated floating pill search bar with expandable Filters drawer, horizontal icon
- * category navigation, active filter chips, and Clear filters trigger.
+ * Integrated pill search bar with expandable advanced Filters panel, interactive category chips,
+ * active filter tokens, and Clear filters trigger.
  */
 export default function EventSearchControls({
   filterInputs,
@@ -198,8 +198,8 @@ export default function EventSearchControls({
         onSubmit={onSearchSubmit}
         className="space-y-3"
       >
-        <div className="flex flex-col gap-2 rounded-2xl border border-white/12 bg-[#151221]/90 p-1.5 shadow-[0_16px_44px_-18px_rgba(0,0,0,0.9)] transition-colors duration-150 focus-within:border-amber-400/70 sm:flex-row sm:items-center sm:rounded-full sm:pl-4">
-          <div className="flex min-w-0 flex-1 items-center gap-3 px-2 sm:px-0">
+        <div className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-[#101525] p-1.5 shadow-[0_18px_48px_-20px_rgba(8,11,20,0.9)] transition-all duration-150 focus-within:border-[#6D4AFF]/75 focus-within:shadow-[0_18px_48px_-18px_rgba(109,74,255,0.35)] sm:flex-row sm:items-center sm:rounded-full sm:pl-4">
+          <div className="flex min-w-0 flex-1 items-center gap-3 px-2.5 sm:px-0">
             <svg
               viewBox="0 0 24 24"
               width="18"
@@ -208,7 +208,7 @@ export default function EventSearchControls({
               stroke="currentColor"
               strokeWidth="2"
               aria-hidden="true"
-              className="shrink-0 text-zinc-400"
+              className="shrink-0 text-[#A78BFA]"
             >
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.5-3.5" strokeLinecap="round" />
@@ -223,7 +223,7 @@ export default function EventSearchControls({
               value={filterInputs.name}
               onChange={(changeEvent) => onFilterInputChange('name', changeEvent.target.value)}
               placeholder="Search upcoming events by name…"
-              className="w-full min-w-0 bg-transparent py-2 text-base text-white placeholder:text-zinc-400 focus:outline-none sm:text-sm"
+              className="w-full min-w-0 bg-transparent py-2 text-base text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -233,10 +233,10 @@ export default function EventSearchControls({
               aria-expanded={isFiltersOpen}
               aria-controls="event-advanced-filters"
               onClick={() => setIsFiltersOpen((prev) => !prev)}
-              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:flex-none sm:rounded-full ${
+              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] sm:flex-none sm:rounded-full ${
                 isFiltersOpen || activeAdvancedCount > 0
-                  ? 'bg-fuchsia-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/50'
-                  : 'bg-white/6 text-zinc-200 hover:bg-white/12 hover:text-white'
+                  ? 'bg-[#1C2440] text-[#F8FAFC] ring-1 ring-[#A78BFA]/55'
+                  : 'bg-[#161C30] text-[#A3ADC2] hover:bg-[#1C2440] hover:text-[#F8FAFC]'
               }`}
             >
               <svg
@@ -247,12 +247,13 @@ export default function EventSearchControls({
                 stroke="currentColor"
                 strokeWidth="2"
                 aria-hidden="true"
+                className="text-[#A78BFA]"
               >
                 <path d="M4 6h16M7 12h10M10 18h4" strokeLinecap="round" />
               </svg>
               <span>Filters</span>
               {activeAdvancedCount > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-[#09080f]">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#22D3EE] px-1 text-[10px] font-bold text-[#080B14]">
                   {activeAdvancedCount}
                 </span>
               )}
@@ -260,7 +261,7 @@ export default function EventSearchControls({
 
             <button
               type="submit"
-              className="inline-flex flex-1 items-center justify-center rounded-xl bg-amber-400 px-6 py-2 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-[background-color,transform] duration-150 hover:bg-amber-300 active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:flex-none sm:rounded-full"
+              className="btn-primary-gradient inline-flex flex-1 items-center justify-center rounded-xl px-6 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] sm:flex-none sm:rounded-full"
             >
               Search
             </button>
@@ -270,11 +271,11 @@ export default function EventSearchControls({
         {isFiltersOpen && (
           <div
             id="event-advanced-filters"
-            className="auth-panel-switch grid grid-cols-1 gap-3 rounded-2xl border border-white/10 bg-[#14111f] p-4 sm:grid-cols-2 lg:grid-cols-3 lg:p-5"
+            className="auth-panel-switch grid grid-cols-1 gap-3.5 rounded-2xl border border-white/10 bg-[#161C30] p-4 shadow-[0_18px_48px_-24px_rgba(8,11,20,0.9)] sm:grid-cols-2 lg:grid-cols-3 lg:p-5"
           >
             {ADVANCED_FILTER_FIELDS.map((field) => (
               <div key={field.key} className="min-w-0">
-                <label htmlFor={field.id} className="block text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+                <label htmlFor={field.id} className="block text-xs font-medium text-[#A3ADC2]">
                   {field.label}
                 </label>
                 <input
@@ -297,7 +298,7 @@ export default function EventSearchControls({
         {validationError !== null && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-950/45 px-3.5 py-2.5 text-sm text-rose-200"
+            className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
           >
             {validationError}
           </div>
@@ -318,10 +319,10 @@ export default function EventSearchControls({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => onSelectCategory(shortcut.value)}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold tracking-wide transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09080f] ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14] ${
                   isSelected
-                    ? 'bg-gradient-to-r from-fuchsia-500/30 via-violet-500/25 to-amber-400/25 text-white ring-1 ring-amber-400/70'
-                    : 'bg-white/6 text-zinc-300 hover:bg-white/12 hover:text-white'
+                    ? 'btn-primary-gradient ring-1 ring-[#A78BFA]/60'
+                    : 'border border-white/[0.08] bg-[#161C30] text-[#A3ADC2] hover:border-[#A78BFA]/35 hover:bg-[#1C2440] hover:text-[#F8FAFC]'
                 }`}
               >
                 <CategoryShortcutIcon category={shortcut.value} />
@@ -335,23 +336,21 @@ export default function EventSearchControls({
       {activeBadges.length > 0 && (
         <div
           aria-label="Active filters"
-          className="flex flex-wrap items-center gap-2 rounded-xl bg-white/4 px-3.5 py-2.5"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.06] bg-[#101525] px-4 py-2.5"
         >
-          <span className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
-            Active:
-          </span>
+          <span className="text-xs font-medium text-[#94A3B8]">Active:</span>
           {activeBadges.map((badge) => (
             <button
               key={badge.key}
               type="button"
               aria-label={`Remove ${badge.label} filter`}
               onClick={() => onRemoveFilter(badge.key)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-3 py-1 text-xs font-medium text-fuchsia-100 transition-colors duration-150 hover:border-amber-300 hover:bg-fuchsia-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#6D4AFF]/45 bg-[#1C2440] px-3 py-1 text-xs font-medium text-[#F8FAFC] transition-colors duration-150 hover:border-[#22D3EE]/60 hover:bg-[#6D4AFF]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
             >
               <span>
                 {badge.label}: {badge.value}
               </span>
-              <span aria-hidden="true" className="text-fuchsia-200/80">
+              <span aria-hidden="true" className="text-[#A78BFA]">
                 ×
               </span>
             </button>
@@ -360,7 +359,7 @@ export default function EventSearchControls({
             <button
               type="button"
               onClick={onClearFilters}
-              className="ml-auto text-xs font-semibold text-amber-300 underline decoration-amber-400/45 underline-offset-4 transition-colors duration-150 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="ml-auto text-xs font-semibold text-[#22D3EE] underline decoration-[#22D3EE]/45 underline-offset-4 transition-colors duration-150 hover:text-[#A78BFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
             >
               Clear filters
             </button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddSeatsForm from './AddSeatsForm'
 import AdminEventList, {
   type AdminCardAction,
@@ -6,6 +6,7 @@ import AdminEventList, {
   type AdminEventRemovalPatch,
   type AdminEventSeatPatch,
   type AdminEventUpdatePatch,
+  resolveEffectiveReleaseStatus,
 } from './AdminEventList'
 import DeleteEventDialog from './DeleteEventDialog'
 import EventForm, {
@@ -195,6 +196,7 @@ export default function AdminPortal({
   const [serverFieldErrors, setServerFieldErrors] = useState<EventFormFieldErrors>({})
   const [deleteTarget, setDeleteTarget] = useState<UpcomingEvent | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [loadedEvents, setLoadedEvents] = useState<UpcomingEvent[] | null>(null)
   const [actionConfirmation, setActionConfirmation] =
     useState<EventActionConfirmation | null>(null)
   const [eventListRefresh, setEventListRefresh] = useState<AdminEventRefreshRequest>({
@@ -690,6 +692,34 @@ export default function AdminPortal({
     })
   }
 
+  const handleLoadedEventsChange = useCallback((events: UpcomingEvent[] | null) => {
+    setLoadedEvents(events)
+  }, [])
+
+  const scheduleSummary = useMemo(() => {
+    if (loadedEvents === null) {
+      return null
+    }
+    let availableSeats = 0
+    let scheduledReleases = 0
+    let soldOutEvents = 0
+    for (const item of loadedEvents) {
+      availableSeats += Math.max(0, item.seats_available)
+      if (resolveEffectiveReleaseStatus(item) === 'scheduled') {
+        scheduledReleases += 1
+      }
+      if (item.seats_available <= 0) {
+        soldOutEvents += 1
+      }
+    }
+    return {
+      upcomingEvents: loadedEvents.length,
+      availableSeats,
+      scheduledReleases,
+      soldOutEvents,
+    }
+  }, [loadedEvents])
+
   const activeCardAction: AdminCardAction | null =
     deleteTarget !== null
       ? { eventId: deleteTarget.id, mode: 'delete' }
@@ -704,17 +734,28 @@ export default function AdminPortal({
       aria-labelledby="admin-portal-heading"
       className="dashboard-reveal w-full space-y-6"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-amber-500/20 pb-4">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-            Admin Portal
-          </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#22D3EE]">
+            <span>Admin Portal</span>
+            {adminEmail !== null && (
+              <>
+                <span aria-hidden="true" className="text-[#94A3B8]">
+                  ·
+                </span>
+                <span className="font-medium text-[#A3ADC2]">{adminEmail}</span>
+              </>
+            )}
+          </div>
           <h2
             id="admin-portal-heading"
-            className="mt-1.5 text-2xl font-black tracking-[-0.03em] text-[#faf7f2] uppercase sm:text-3xl"
+            className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl"
           >
             Event management
           </h2>
+          <p className="mt-1 text-sm text-[#A3ADC2]">
+            Create events, manage ticket release windows, adjust capacity, and review live status.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -724,7 +765,7 @@ export default function AdminPortal({
               type="button"
               disabled={isSubmitting}
               onClick={handleOpenCreateForm}
-              className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090807] disabled:cursor-not-allowed disabled:bg-amber-400/55"
+              className="btn-primary-gradient inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14] disabled:cursor-not-allowed"
             >
               Create event
             </button>
@@ -732,24 +773,44 @@ export default function AdminPortal({
         </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl border border-amber-500/20 bg-[#12100e] px-5 py-4 shadow-[0_18px_48px_-24px_rgba(0,0,0,0.85)] sm:px-6">
-        <div
-          aria-hidden="true"
-          className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-50"
-        />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/45 bg-amber-400/15 px-3 py-1 text-xs font-semibold tracking-wide text-amber-200 uppercase">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-              Administrator Access
-            </span>
-            {adminEmail !== null && <span className="text-sm text-stone-300">{adminEmail}</span>}
+      {scheduleSummary !== null && (
+        <section
+          aria-label="Loaded schedule summary"
+          className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] p-4 shadow-[0_14px_36px_-22px_rgba(8,11,20,0.85)]">
+            <p className="text-xs font-medium text-[#A3ADC2]">Upcoming events</p>
+            <p className="mt-1.5 font-mono text-2xl font-extrabold text-[#F8FAFC] tabular-nums">
+              {scheduleSummary.upcomingEvents}
+            </p>
+            <p className="mt-1 text-xs text-[#94A3B8]">In loaded schedule</p>
           </div>
-          <p className="text-sm text-stone-300">
-            Create events, update schedules or ticket prices, expand capacity, or delete unbooked listings.
-          </p>
-        </div>
-      </div>
+
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] p-4 shadow-[0_14px_36px_-22px_rgba(8,11,20,0.85)]">
+            <p className="text-xs font-medium text-[#A3ADC2]">Available seats</p>
+            <p className="mt-1.5 font-mono text-2xl font-extrabold text-[#A78BFA] tabular-nums">
+              {scheduleSummary.availableSeats}
+            </p>
+            <p className="mt-1 text-xs text-[#94A3B8]">Across loaded events</p>
+          </div>
+
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] p-4 shadow-[0_14px_36px_-22px_rgba(8,11,20,0.85)]">
+            <p className="text-xs font-medium text-[#A3ADC2]">Scheduled releases</p>
+            <p className="mt-1.5 font-mono text-2xl font-extrabold text-[#22D3EE] tabular-nums">
+              {scheduleSummary.scheduledReleases}
+            </p>
+            <p className="mt-1 text-xs text-[#94A3B8]">Awaiting release window</p>
+          </div>
+
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] p-4 shadow-[0_14px_36px_-22px_rgba(8,11,20,0.85)]">
+            <p className="text-xs font-medium text-[#A3ADC2]">Sold-out events</p>
+            <p className="mt-1.5 font-mono text-2xl font-extrabold text-[#FB7185] tabular-nums">
+              {scheduleSummary.soldOutEvents}
+            </p>
+            <p className="mt-1 text-xs text-[#94A3B8]">Zero seats in loaded list</p>
+          </div>
+        </section>
+      )}
 
       {actionConfirmation !== null && confirmationCopy !== null && (
         <div
@@ -757,24 +818,35 @@ export default function AdminPortal({
           tabIndex={-1}
           role="status"
           aria-live="polite"
-          className="ticket-stub-reveal relative overflow-hidden rounded-2xl border border-amber-400/45 bg-[#16130f] p-5 shadow-[0_20px_50px_-24px_rgba(245,158,11,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="ticket-stub-reveal relative overflow-hidden rounded-2xl border border-[#34D399]/35 bg-[#161C30] p-5 shadow-[0_20px_50px_-24px_rgba(52,211,153,0.28)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]"
         >
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-                {confirmationCopy.eyebrow}
-              </p>
-              <p className="mt-1 text-base font-bold tracking-tight text-[#faf7f2] sm:text-lg">
-                {confirmationCopy.message}
-              </p>
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#34D399]/40 bg-[#34D399]/15 text-[#34D399]"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path
+                    d="M5 13l4 4L19 7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="success-check-draw"
+                  />
+                </svg>
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#34D399]">{confirmationCopy.eyebrow}</p>
+                <p className="mt-0.5 text-base font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
+                  {confirmationCopy.message}
+                </p>
+              </div>
             </div>
 
             {actionConfirmation.id !== null && (
-              <div className="shrink-0 border-t border-dashed border-amber-400/30 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
-                <span className="block text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Event ID
-                </span>
-                <span className="font-mono font-bold text-amber-300">
+              <div className="shrink-0 border-t border-dashed border-white/15 pt-3 text-sm sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
+                <span className="block text-xs font-medium text-[#94A3B8]">Event ID</span>
+                <span className="font-mono font-bold text-[#A78BFA]">
                   #{actionConfirmation.id}
                 </span>
               </div>
@@ -846,6 +918,7 @@ export default function AdminPortal({
         onAddSeats={handleOpenAddSeatsForm}
         onDeleteEvent={handleRequestDelete}
         onUnauthorized={onUnauthorized}
+        onLoadedEventsChange={handleLoadedEventsChange}
       />
 
       {deleteTarget !== null && (

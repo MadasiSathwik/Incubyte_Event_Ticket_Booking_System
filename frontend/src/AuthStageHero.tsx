@@ -1,8 +1,8 @@
 import TicketBrandLogo from './TicketBrandLogo'
 
 /**
- * Editorial stage masthead and oversized title for the authentication views.
- * Kept outside the form transition container so switching modes does not replay entrance motion.
+ * Editorial stage masthead and headline for authentication screens.
+ * Mounted outside the mode-switch key so switching forms never replays entrance motion.
  */
 export default function AuthStageHero() {
   return (
@@ -12,20 +12,23 @@ export default function AuthStageHero() {
     >
       <div className="cinema-stagger-1 flex items-center gap-3">
         <TicketBrandLogo size="sm" />
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold tracking-[0.26em] text-amber-300/90 uppercase">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold tracking-wide text-[#A78BFA]">
           <span>Box Office</span>
-          <span aria-hidden="true" className="h-3 w-px bg-amber-400/35" />
-          <span className="text-stone-300">Live Events</span>
+          <span aria-hidden="true" className="h-3 w-px bg-[#6D4AFF]/45" />
+          <span className="text-[#22D3EE]">Live Events</span>
         </div>
       </div>
 
-      <h1 className="cinema-stagger-2 mt-4 max-w-[11ch] text-[2.35rem] leading-[0.94] font-black tracking-[-0.04em] text-[#faf7f2] uppercase drop-shadow-[0_6px_28px_rgba(0,0,0,0.75)] sm:mt-5 sm:text-5xl lg:mt-7 lg:text-[4.35rem] xl:text-[4.85rem]">
+      <h1 className="cinema-stagger-2 mt-4 max-w-[11ch] text-[2.35rem] leading-[0.98] font-extrabold tracking-[-0.035em] text-[#F8FAFC] drop-shadow-[0_6px_28px_rgba(8,11,20,0.85)] sm:mt-5 sm:text-5xl lg:mt-7 lg:text-[4.15rem] xl:text-[4.65rem]">
         Event Ticket Booking
       </h1>
 
       <div className="cinema-stagger-3 mt-4 flex items-start gap-3 sm:mt-5 lg:mt-7">
-        <span aria-hidden="true" className="mt-2 h-px w-8 shrink-0 bg-amber-400/80" />
-        <p className="max-w-sm text-sm leading-relaxed font-normal text-stone-300 sm:text-base">
+        <span
+          aria-hidden="true"
+          className="mt-2.5 h-0.5 w-8 shrink-0 rounded-full bg-gradient-to-r from-[#6D4AFF] to-[#22D3EE]"
+        />
+        <p className="max-w-sm text-sm leading-relaxed text-[#A3ADC2] sm:text-base">
           Discover upcoming live events, explore venues and pricing, and book or manage your tickets.
         </p>
       </div>

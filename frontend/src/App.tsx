@@ -4,6 +4,7 @@ import AdminPortal from './AdminPortal'
 import AuthScreen, { type AuthMode } from './AuthScreen'
 import CustomerHeader, { type CustomerView } from './CustomerHeader'
 import MyBookings from './MyBookings'
+import TicketBrandLogo from './TicketBrandLogo'
 import UpcomingEventsDashboard from './UpcomingEventsDashboard'
 import { useBookingIdempotencyKey } from './bookingIdempotency'
 
@@ -410,11 +411,11 @@ export default function App() {
     }
   }, [accessToken, profileAttempt, handleUnauthorized])
 
-  const navButtonClass = (isActive: boolean) =>
-    `rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide uppercase transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09] ${
+  const adminNavButtonClass = (isActive: boolean) =>
+    `group relative flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101525] ${
       isActive
-        ? 'bg-amber-400 text-[#090807]'
-        : 'border border-amber-500/35 bg-transparent text-amber-200 hover:border-amber-400 hover:bg-amber-400/10'
+        ? 'bg-[#1C2440] text-[#F8FAFC] ring-1 ring-[#6D4AFF]/50 shadow-[0_8px_22px_-12px_rgba(109,74,255,0.65)]'
+        : 'text-[#A3ADC2] hover:bg-[#161C30] hover:text-[#F8FAFC]'
     }`
 
   if (accessToken !== null) {
@@ -423,12 +424,138 @@ export default function App() {
     const isCustomer = resolvedProfile?.role === 'user'
     const displayEmail = resolvedProfile?.email ?? signedInEmail
 
+    if (isAdmin) {
+      return (
+        <div className="min-h-screen w-full overflow-x-clip bg-[#080B14] text-[#F8FAFC] selection:bg-[#6D4AFF]/35 selection:text-white lg:pl-[17rem]">
+          <aside className="admin-sidebar-shell border-b border-white/[0.08] bg-[#101525]/95 backdrop-blur-md lg:flex lg:flex-col lg:border-r lg:border-b-0">
+            <div className="mx-auto flex w-full max-w-7xl flex-col gap-3.5 px-4 py-3.5 sm:px-6 lg:mx-0 lg:flex-1 lg:max-w-none lg:px-5 lg:py-6">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <TicketBrandLogo />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#22D3EE]">Admin Console</p>
+                    <h1 className="text-[15px] leading-snug font-bold tracking-tight text-[#F8FAFC] sm:text-base">
+                      Event Ticket Booking
+                    </h1>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 lg:mt-4 lg:flex-1 lg:flex-col lg:items-stretch lg:justify-between">
+                <nav
+                  aria-label="Account navigation"
+                  className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch lg:gap-1.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={adminView === 'events'}
+                    onClick={() => setAdminView('events')}
+                    className={adminNavButtonClass(adminView === 'events')}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`hidden h-4 w-1 rounded-full transition-opacity duration-150 lg:block ${
+                        adminView === 'events'
+                          ? 'bg-gradient-to-b from-[#6D4AFF] to-[#22D3EE] opacity-100'
+                          : 'opacity-0'
+                      }`}
+                    />
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className={adminView === 'events' ? 'text-[#A78BFA]' : 'text-[#94A3B8]'}
+                    >
+                      <rect x="3" y="4" width="18" height="18" rx="2" />
+                      <path d="M16 2v4M8 2v4M3 10h18" />
+                    </svg>
+                    <span>Event management</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={adminView === 'bookings'}
+                    onClick={() => setAdminView('bookings')}
+                    className={adminNavButtonClass(adminView === 'bookings')}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`hidden h-4 w-1 rounded-full transition-opacity duration-150 lg:block ${
+                        adminView === 'bookings'
+                          ? 'bg-gradient-to-b from-[#6D4AFF] to-[#22D3EE] opacity-100'
+                          : 'opacity-0'
+                      }`}
+                    />
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className={adminView === 'bookings' ? 'text-[#A78BFA]' : 'text-[#94A3B8]'}
+                    >
+                      <path d="M4 7h16M4 12h16M4 17h10" />
+                    </svg>
+                    <span>All Bookings</span>
+                  </button>
+                </nav>
+
+                <div className="flex flex-wrap items-center gap-3 lg:flex-col lg:items-stretch lg:border-t lg:border-white/[0.08] lg:pt-4">
+                  {displayEmail !== null && (
+                    <div className="min-w-0 lg:px-1">
+                      <p className="hidden text-[11px] font-medium text-[#94A3B8] lg:block">
+                        Signed in as
+                      </p>
+                      <p className="max-w-[14rem] truncate text-xs font-medium text-[#A3ADC2] lg:mt-0.5 lg:max-w-none lg:text-sm lg:text-[#F8FAFC]">
+                        {displayEmail}
+                      </p>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isSigningOut}
+                    onClick={() => {
+                      void handleSignOut()
+                    }}
+                    className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-[#161C30] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#1C2440] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101525] disabled:cursor-not-allowed disabled:opacity-60 lg:w-full"
+                  >
+                    {isSigningOut ? 'Signing out…' : 'Sign out'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <main className="w-full min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-8">
+            {adminView === 'bookings' ? (
+              <AdminBookings
+                accessToken={accessToken}
+                onUnauthorized={handleUnauthorized}
+              />
+            ) : (
+              <AdminPortal
+                accessToken={accessToken}
+                adminEmail={displayEmail}
+                onUnauthorized={handleUnauthorized}
+              />
+            )}
+          </main>
+        </div>
+      )
+    }
+
     return (
-      <div
-        className={`min-h-screen w-full overflow-x-hidden selection:bg-amber-400/30 selection:text-amber-100 ${
-          isCustomer ? 'bg-[#09080f] text-white' : 'bg-[#090807] text-[#faf7f2]'
-        }`}
-      >
+      <div className="min-h-screen w-full overflow-x-clip bg-[#080B14] text-[#F8FAFC] selection:bg-[#6D4AFF]/35 selection:text-white">
         {isCustomer ? (
           <CustomerHeader
             activeView={customerView}
@@ -440,40 +567,21 @@ export default function App() {
             }}
           />
         ) : (
-          <header className="border-b border-amber-500/20 bg-[#0d0b09]">
-            <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-                  Box Office
-                </p>
-                <h1 className="text-xl font-black tracking-[-0.03em] text-[#faf7f2] uppercase sm:text-2xl">
-                  Event Ticket Booking
-                </h1>
+          <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#080B14]/82 backdrop-blur-md">
+            <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-10">
+              <div className="flex min-w-0 items-center gap-3">
+                <TicketBrandLogo />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#22D3EE]">Box Office</p>
+                  <h1 className="truncate text-lg font-bold tracking-tight text-[#F8FAFC] sm:text-xl">
+                    Event Ticket Booking
+                  </h1>
+                </div>
               </div>
 
-              <nav aria-label="Account navigation" className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                {isAdmin && (
-                  <>
-                    <button
-                      type="button"
-                      aria-pressed={adminView === 'events'}
-                      onClick={() => setAdminView('events')}
-                      className={navButtonClass(adminView === 'events')}
-                    >
-                      Event management
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={adminView === 'bookings'}
-                      onClick={() => setAdminView('bookings')}
-                      className={navButtonClass(adminView === 'bookings')}
-                    >
-                      All Bookings
-                    </button>
-                  </>
-                )}
+              <nav aria-label="Account navigation" className="flex flex-wrap items-center gap-3">
                 {displayEmail !== null && (
-                  <span className="text-sm text-stone-300">{displayEmail}</span>
+                  <span className="text-sm text-[#A3ADC2]">{displayEmail}</span>
                 )}
                 <button
                   type="button"
@@ -481,7 +589,7 @@ export default function App() {
                   onClick={() => {
                     void handleSignOut()
                   }}
-                  className="rounded-lg border border-stone-700 bg-transparent px-3.5 py-1.5 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded-xl border border-slate-700/80 bg-[#161C30] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#1C2440] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080B14] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSigningOut ? 'Signing out…' : 'Sign out'}
                 </button>
@@ -493,19 +601,17 @@ export default function App() {
         <main
           className={
             isCustomer
-              ? 'mx-auto w-full max-w-[1520px] px-4 pt-2 pb-12 sm:px-6 sm:pb-14 lg:px-10 xl:px-14'
+              ? 'mx-auto w-full max-w-[1520px] px-4 pt-4 pb-12 sm:px-6 sm:pb-14 lg:px-10 xl:px-14'
               : 'mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10'
           }
         >
           {profileState.status === 'error' ? (
             <section
               aria-label="Account verification error"
-              className="dashboard-reveal mx-auto max-w-xl rounded-2xl border border-rose-500/40 bg-[#12100e] p-6 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-8"
+              className="dashboard-reveal mx-auto max-w-xl rounded-2xl border border-[#FB7185]/40 bg-[#161C30] p-6 shadow-[0_24px_64px_-24px_rgba(8,11,20,0.9)] sm:p-8"
             >
-              <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-                Account Verification
-              </p>
-              <div role="alert" className="mt-3 text-sm leading-relaxed text-rose-200">
+              <p className="text-xs font-semibold text-[#22D3EE]">Account Verification</p>
+              <div role="alert" className="mt-3 text-sm leading-relaxed text-[#FECDD3]">
                 {profileState.message}
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -513,7 +619,7 @@ export default function App() {
                   type="button"
                   disabled={isSigningOut}
                   onClick={handleRetryProfile}
-                  className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold tracking-wide text-[#090807] uppercase transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:bg-amber-400/55"
+                  className="btn-primary-gradient inline-flex items-center justify-center rounded-xl px-4 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed"
                 >
                   Retry
                 </button>
@@ -523,7 +629,7 @@ export default function App() {
                   onClick={() => {
                     void handleSignOut()
                   }}
-                  className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-xs font-semibold tracking-wide text-stone-200 uppercase transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-[#1C2440] px-4 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#253054] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSigningOut ? 'Signing out…' : 'Sign out'}
                 </button>
@@ -534,28 +640,17 @@ export default function App() {
               role="status"
               aria-live="polite"
               aria-busy="true"
-              className="dashboard-reveal mx-auto max-w-xl rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-12 text-center shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)]"
+              className="dashboard-reveal mx-auto max-w-xl rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-12 text-center shadow-[0_24px_64px_-24px_rgba(8,11,20,0.9)]"
             >
-              <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-                Account Verification
-              </p>
-              <p className="mt-2 text-sm font-medium text-amber-100">
+              <p className="text-xs font-semibold text-[#22D3EE]">Account Verification</p>
+              <p className="mt-2 text-sm font-medium text-[#A78BFA]">
                 Loading your workspace…
               </p>
+              <div
+                aria-hidden="true"
+                className="skeleton-shimmer mx-auto mt-5 h-2 w-40 rounded-full"
+              />
             </section>
-          ) : isAdmin ? (
-            adminView === 'bookings' ? (
-              <AdminBookings
-                accessToken={accessToken}
-                onUnauthorized={handleUnauthorized}
-              />
-            ) : (
-              <AdminPortal
-                accessToken={accessToken}
-                adminEmail={displayEmail}
-                onUnauthorized={handleUnauthorized}
-              />
-            )
           ) : customerView === 'bookings' ? (
             <MyBookings
               key={bookingSessionKey}

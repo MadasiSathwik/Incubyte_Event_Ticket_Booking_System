@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 const AUTH_INPUT_CLASS_NAME =
-  'block w-full rounded-lg border border-stone-700/90 bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-[border-color,box-shadow,background-color] duration-150 ease-out hover:border-stone-600 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] read-only:opacity-60 sm:text-sm'
+  'block w-full rounded-xl border border-slate-700/80 bg-[#080B14]/85 px-3.5 py-2.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8]/65 transition-[border-color,box-shadow,background-color] duration-150 ease-out hover:border-slate-500/80 focus:border-[#6D4AFF] focus:bg-[#101525] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] read-only:opacity-60 sm:text-sm'
 
 interface CredentialFieldsProps {
   idPrefix: string
@@ -54,7 +54,7 @@ function EyeIcon({ visible }: { visible: boolean }) {
 }
 
 /**
- * Reusable email and password inputs with an accessible password visibility toggle.
+ * Reusable email and password inputs with accessible password visibility control.
  */
 export default function CredentialFields({
   idPrefix,
@@ -72,7 +72,7 @@ export default function CredentialFields({
   return (
     <>
       <div>
-        <label htmlFor={emailId} className="block text-sm font-medium text-stone-200">
+        <label htmlFor={emailId} className="block text-sm font-medium text-[#F8FAFC]">
           Email
         </label>
         <input
@@ -90,7 +90,7 @@ export default function CredentialFields({
       </div>
 
       <div>
-        <label htmlFor={passwordId} className="block text-sm font-medium text-stone-200">
+        <label htmlFor={passwordId} className="block text-sm font-medium text-[#F8FAFC]">
           Password
         </label>
         <div className="relative mt-2">
@@ -111,7 +111,7 @@ export default function CredentialFields({
             aria-pressed={isPasswordVisible}
             aria-controls={passwordId}
             onClick={() => setIsPasswordVisible((prev) => !prev)}
-            className="absolute inset-y-1 right-1 inline-flex w-9 items-center justify-center rounded-md text-stone-400 transition-colors duration-150 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0d0b09] disabled:cursor-not-allowed disabled:opacity-50"
+            className="absolute inset-y-1 right-1 inline-flex w-9 items-center justify-center rounded-lg text-[#94A3B8] transition-colors duration-150 hover:text-[#A78BFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101525] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {/* Visually hidden label avoids matching queryByLabelText(/password/i) on the input while informing screen readers */}
             <span className="sr-only">
@@ -124,4 +124,3 @@ export default function CredentialFields({
     </>
   )
 }
-

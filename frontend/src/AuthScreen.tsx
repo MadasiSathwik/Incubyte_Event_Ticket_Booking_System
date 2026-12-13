@@ -6,10 +6,10 @@ import CredentialFields from './CredentialFields'
 export type AuthMode = 'signIn' | 'register'
 
 const PRIMARY_AUTH_BUTTON_CLASS_NAME =
-  'inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#090807] shadow-[0_8px_24px_-10px_rgba(251,191,36,0.55)] transition-[background-color,box-shadow,transform] duration-150 ease-out hover:bg-amber-300 hover:shadow-[0_10px_28px_-8px_rgba(251,191,36,0.65)] active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:bg-amber-400/60 disabled:shadow-none'
+  'btn-primary-gradient inline-flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed'
 
 const SECONDARY_AUTH_LINK_CLASS_NAME =
-  'font-medium text-amber-300 underline decoration-amber-400/45 underline-offset-4 transition-colors duration-150 hover:text-amber-200 hover:decoration-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60'
+  'font-semibold text-[#A78BFA] underline decoration-[#6D4AFF]/55 underline-offset-4 transition-colors duration-150 hover:text-[#22D3EE] hover:decoration-[#22D3EE]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:opacity-60'
 
 interface AuthScreenProps {
   mode: AuthMode
@@ -54,7 +54,7 @@ export default function AuthScreen({
   onSwitchToSignIn,
 }: AuthScreenProps) {
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#090807] text-[#faf7f2] selection:bg-amber-400/30 selection:text-amber-100">
+    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#080B14] text-[#F8FAFC] selection:bg-[#6D4AFF]/35 selection:text-white">
       <AuthBackdrop />
 
       <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl items-center px-4 py-6 sm:px-6 sm:py-10 lg:px-10 lg:py-12 xl:px-12">
@@ -63,21 +63,24 @@ export default function AuthScreen({
 
           <section
             aria-label={mode === 'signIn' ? 'Sign in' : 'Create account'}
-            className="mx-auto w-full max-w-md rounded-2xl border border-amber-500/25 bg-[#12100e] p-5 shadow-[0_32px_90px_-16px_rgba(0,0,0,0.95)] sm:p-8 lg:mx-0 lg:max-w-none lg:p-9"
+            className="mx-auto w-full max-w-md rounded-2xl border border-white/12 bg-[#101525]/88 p-5 shadow-[0_32px_90px_-18px_rgba(8,11,20,0.95)] backdrop-blur-xl sm:p-8 lg:mx-0 lg:max-w-none lg:p-9"
           >
             <div key={mode} className="auth-panel-switch">
-              <div aria-hidden="true" className="mb-5 h-0.5 w-10 bg-amber-400" />
+              <div
+                aria-hidden="true"
+                className="mb-5 h-0.5 w-12 rounded-full bg-gradient-to-r from-[#6D4AFF] to-[#22D3EE]"
+              />
 
               {mode === 'signIn' ? (
                 <>
                   <div className="mb-6">
                     <h2
                       id="sign-in-heading"
-                      className="text-xl font-semibold tracking-tight text-[#faf7f2] sm:text-2xl"
+                      className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
                     >
                       Sign in to your account
                     </h2>
-                    <p className="mt-1.5 text-sm leading-relaxed text-stone-400">
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#A3ADC2]">
                       Enter your registered email and password to start a session.
                     </p>
                   </div>
@@ -102,7 +105,7 @@ export default function AuthScreen({
                     {noticeMessage !== null && (
                       <div
                         role="status"
-                        className="rounded-lg border border-amber-400/40 bg-amber-950/35 px-3.5 py-2.5 text-sm text-amber-100"
+                        className="rounded-xl border border-[#34D399]/35 bg-[#34D399]/10 px-3.5 py-2.5 text-sm text-[#A7F3D0]"
                       >
                         {noticeMessage}
                       </div>
@@ -111,7 +114,7 @@ export default function AuthScreen({
                     {errorMessage !== null && (
                       <div
                         role="alert"
-                        className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+                        className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
                       >
                         {errorMessage}
                       </div>
@@ -126,7 +129,7 @@ export default function AuthScreen({
                     </button>
                   </form>
 
-                  <div className="mt-6 border-t border-stone-800/90 pt-5 text-sm text-stone-400">
+                  <div className="mt-6 border-t border-white/10 pt-5 text-sm text-[#A3ADC2]">
                     First time here?{' '}
                     <button
                       type="button"
@@ -143,11 +146,11 @@ export default function AuthScreen({
                   <div className="mb-6">
                     <h2
                       id="create-account-heading"
-                      className="text-xl font-semibold tracking-tight text-[#faf7f2] sm:text-2xl"
+                      className="text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
                     >
                       Create account
                     </h2>
-                    <p className="mt-1.5 text-sm leading-relaxed text-stone-400">
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#A3ADC2]">
                       Register with your email and a new password, then sign in.
                     </p>
                   </div>
@@ -172,7 +175,7 @@ export default function AuthScreen({
                     {registerError !== null && (
                       <div
                         role="alert"
-                        className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+                        className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
                       >
                         {registerError}
                       </div>
@@ -187,7 +190,7 @@ export default function AuthScreen({
                     </button>
                   </form>
 
-                  <div className="mt-6 border-t border-stone-800/90 pt-5 text-sm text-stone-400">
+                  <div className="mt-6 border-t border-white/10 pt-5 text-sm text-[#A3ADC2]">
                     Already have an account?{' '}
                     <button
                       type="button"
@@ -207,4 +210,3 @@ export default function AuthScreen({
     </div>
   )
 }
-

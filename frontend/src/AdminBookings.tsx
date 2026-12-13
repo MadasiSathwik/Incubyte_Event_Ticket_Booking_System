@@ -101,20 +101,20 @@ function BookingStatusBadge({ status }: { status: string }) {
   const isConfirmed = normalized === 'confirmed'
 
   const badgeClass = isCancelled
-    ? 'border-rose-500/40 bg-rose-950/55 text-rose-200'
+    ? 'border-[#FB7185]/35 bg-[#FB7185]/15 text-[#FECDD3]'
     : isConfirmed
-      ? 'border-emerald-500/35 bg-emerald-950/45 text-emerald-200'
-      : 'border-stone-500/40 bg-stone-800/70 text-stone-200'
+      ? 'border-[#34D399]/35 bg-[#34D399]/15 text-[#A7F3D0]'
+      : 'border-slate-600/50 bg-[#1C2440] text-[#A3ADC2]'
 
   const dotClass = isCancelled
-    ? 'bg-rose-400'
+    ? 'bg-[#FB7185]'
     : isConfirmed
-      ? 'bg-emerald-400'
-      : 'bg-stone-400'
+      ? 'bg-[#34D399]'
+      : 'bg-[#94A3B8]'
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-wide capitalize ${badgeClass}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${badgeClass}`}
     >
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
       {status}
@@ -124,79 +124,79 @@ function BookingStatusBadge({ status }: { status: string }) {
 
 function AdminBookingsTable({ bookings }: { bookings: AdminBookingRecord[] }) {
   return (
-    <div className="dashboard-reveal overflow-x-auto rounded-2xl border border-amber-500/20 bg-[#12100e] shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)]">
-      <table className="min-w-full border-collapse text-left text-sm">
-        <thead className="border-b border-amber-500/20 bg-[#0d0b09] text-[11px] font-semibold tracking-[0.16em] text-amber-300/85 uppercase">
+    <div className="dashboard-reveal overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#161C30] shadow-[0_18px_48px_-22px_rgba(8,11,20,0.9)]">
+      <table className="w-full border-collapse text-left text-sm">
+        <thead className="border-b border-white/[0.08] bg-[#101525] text-xs font-semibold text-[#A3ADC2]">
           <tr>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Booking ID
             </th>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Customer
             </th>
-            <th scope="col" className="px-4 py-3.5">
+            <th scope="col" className="px-3.5 py-3.5 xl:px-4">
               Event & Venue
             </th>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Event Date
             </th>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Tickets
             </th>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Total
             </th>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Booked On
             </th>
-            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">
+            <th scope="col" className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
               Status
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-amber-500/15">
+        <tbody className="divide-y divide-white/[0.06]">
           {bookings.map((booking) => {
             const isCancelled = booking.status.trim().toLowerCase() === 'cancelled'
 
             return (
               <tr
                 key={booking.id}
-                className={`transition-colors duration-150 hover:bg-amber-400/[0.04] motion-reduce:transition-none ${
-                  isCancelled ? 'bg-[#100e0c] text-stone-400' : 'text-stone-100'
+                className={`transition-colors duration-150 hover:bg-[#1C2440]/60 motion-reduce:transition-none ${
+                  isCancelled ? 'bg-[#101525]/55 text-[#94A3B8]' : 'text-[#F8FAFC]'
                 }`}
               >
-                <td className="px-4 py-3.5 font-mono font-bold whitespace-nowrap tabular-nums text-[#faf7f2]">
+                <td className="px-3.5 py-3.5 font-mono font-bold whitespace-nowrap tabular-nums text-[#F8FAFC] xl:px-4">
                   #{booking.id}
                 </td>
-                <td className="max-w-[13rem] px-4 py-3.5 break-all text-stone-200">
+                <td className="min-w-[12.5rem] max-w-[18rem] px-3.5 py-3.5 whitespace-normal [overflow-wrap:break-word] text-[#A3ADC2] xl:px-4">
                   {booking.customer_email}
                 </td>
-                <td className="px-4 py-3.5">
-                  <div className="min-w-[12rem] space-y-0.5">
-                    <span className="block font-mono text-[11px] font-semibold tracking-wide text-amber-300/90 uppercase">
+                <td className="px-3.5 py-3.5 xl:px-4">
+                  <div className="min-w-[10.5rem] space-y-0.5">
+                    <span className="block font-mono text-xs font-semibold text-[#A78BFA]">
                       {booking.event_code}
                     </span>
-                    <span className="block font-semibold text-[#faf7f2]">{booking.event_name}</span>
-                    <span className="block text-xs text-stone-400">{booking.venue}</span>
+                    <span className="block font-semibold text-[#F8FAFC]">{booking.event_name}</span>
+                    <span className="block text-xs text-[#94A3B8]">{booking.venue}</span>
                   </div>
                 </td>
-                <td className="px-4 py-3.5 text-stone-200">
+                <td className="px-3.5 py-3.5 text-[#A3ADC2] xl:px-4">
                   <time dateTime={booking.starts_at}>{formatLocalDateTime(booking.starts_at)}</time>
                 </td>
-                <td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-stone-200">
+                <td className="px-3.5 py-3.5 whitespace-nowrap tabular-nums text-[#F8FAFC] xl:px-4">
                   {formatTicketCount(booking.tickets)}
                 </td>
                 <td
-                  className={`px-4 py-3.5 font-semibold whitespace-nowrap tabular-nums ${
-                    isCancelled ? 'text-stone-400 line-through' : 'text-amber-300'
+                  className={`px-3.5 py-3.5 font-semibold whitespace-nowrap tabular-nums xl:px-4 ${
+                    isCancelled ? 'text-[#94A3B8] line-through' : 'text-[#22D3EE]'
                   }`}
                 >
                   {formatAdminTotalAmount(booking.total_price)}
                 </td>
-                <td className="px-4 py-3.5 text-stone-300">
+                <td className="px-3.5 py-3.5 text-[#A3ADC2] xl:px-4">
                   <time dateTime={booking.booked_at}>{formatLocalDateTime(booking.booked_at)}</time>
                 </td>
-                <td className="px-4 py-3.5 whitespace-nowrap">
+                <td className="px-3.5 py-3.5 whitespace-nowrap xl:px-4">
                   <BookingStatusBadge status={booking.status} />
                 </td>
               </tr>
@@ -219,14 +219,14 @@ function AdminBookingsMobileList({ bookings }: { bookings: AdminBookingRecord[] 
             key={booking.id}
             className={`booking-ticket-reveal relative overflow-hidden rounded-2xl border p-5 ${
               isCancelled
-                ? 'border-stone-700/70 bg-[#100e0c] opacity-90'
-                : 'border-amber-500/25 bg-[#12100e] shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)]'
+                ? 'border-white/[0.06] bg-[#101525] opacity-90'
+                : 'border-white/[0.08] bg-[#161C30] shadow-[0_18px_48px_-22px_rgba(8,11,20,0.9)]'
             }`}
           >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber-500/15 pb-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
               <div className="min-w-0">
-                <p className="font-mono text-sm font-bold text-amber-300">#{booking.id}</p>
-                <p className="mt-0.5 text-sm font-medium break-all text-stone-200">
+                <p className="font-mono text-sm font-bold text-[#A78BFA]">#{booking.id}</p>
+                <p className="mt-0.5 text-sm font-medium [overflow-wrap:break-word] text-[#A3ADC2]">
                   {booking.customer_email}
                 </p>
               </div>
@@ -234,47 +234,39 @@ function AdminBookingsMobileList({ bookings }: { bookings: AdminBookingRecord[] 
             </div>
 
             <div className="mt-3.5">
-              <p className="font-mono text-xs font-semibold tracking-[0.16em] text-amber-300/90 uppercase">
+              <p className="font-mono text-xs font-semibold text-[#A78BFA]">
                 {booking.event_code}
               </p>
-              <h3 className="mt-1 text-lg font-extrabold tracking-tight text-[#faf7f2]">
+              <h3 className="mt-1 break-words text-lg font-bold tracking-tight text-[#F8FAFC]">
                 {booking.event_name}
               </h3>
             </div>
 
-            <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-amber-500/15 pt-3.5 text-sm sm:grid-cols-2">
+            <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-sm sm:grid-cols-2">
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Venue
-                </dt>
-                <dd className="mt-1 font-medium text-stone-100">{booking.venue}</dd>
+                <dt className="text-xs font-medium text-[#94A3B8]">Venue</dt>
+                <dd className="mt-1 break-words font-medium text-[#F8FAFC]">{booking.venue}</dd>
               </div>
 
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Event date
-                </dt>
-                <dd className="mt-1 font-medium text-stone-100">
+                <dt className="text-xs font-medium text-[#94A3B8]">Event date</dt>
+                <dd className="mt-1 font-medium text-[#F8FAFC]">
                   <time dateTime={booking.starts_at}>{formatLocalDateTime(booking.starts_at)}</time>
                 </dd>
               </div>
 
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Tickets
-                </dt>
-                <dd className="mt-1 font-medium text-stone-100">
+                <dt className="text-xs font-medium text-[#94A3B8]">Tickets</dt>
+                <dd className="mt-1 font-medium text-[#F8FAFC]">
                   {formatTicketCount(booking.tickets)}
                 </dd>
               </div>
 
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Total amount
-                </dt>
+                <dt className="text-xs font-medium text-[#94A3B8]">Total amount</dt>
                 <dd
                   className={`mt-1 font-semibold tabular-nums ${
-                    isCancelled ? 'text-stone-400 line-through' : 'text-amber-300'
+                    isCancelled ? 'text-[#94A3B8] line-through' : 'text-[#22D3EE]'
                   }`}
                 >
                   {formatAdminTotalAmount(booking.total_price)}
@@ -282,10 +274,8 @@ function AdminBookingsMobileList({ bookings }: { bookings: AdminBookingRecord[] 
               </div>
 
               <div className="min-w-0 sm:col-span-2">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-                  Booked on
-                </dt>
-                <dd className="mt-1 font-medium text-stone-300">
+                <dt className="text-xs font-medium text-[#94A3B8]">Booked on</dt>
+                <dd className="mt-1 font-medium text-[#A3ADC2]">
                   <time dateTime={booking.booked_at}>{formatLocalDateTime(booking.booked_at)}</time>
                 </dd>
               </div>
@@ -401,51 +391,54 @@ export default function AdminBookings({ accessToken, onUnauthorized }: AdminBook
       aria-labelledby="admin-bookings-heading"
       className="dashboard-reveal w-full space-y-6"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-amber-500/20 pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4">
         <div>
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-            Admin Ledger
-          </p>
+          <p className="text-xs font-semibold text-[#22D3EE]">Admin Ledger</p>
           <h2
             id="admin-bookings-heading"
-            className="mt-1.5 text-2xl font-black tracking-[-0.03em] text-[#faf7f2] uppercase sm:text-3xl"
+            className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl"
           >
             All Bookings
           </h2>
-          <p className="mt-1.5 text-sm text-stone-300">
+          <p className="mt-1 text-sm text-[#A3ADC2]">
             Read-only record of confirmed and cancelled customer bookings.
           </p>
         </div>
 
         {state.status === 'loaded' && (
-          <p className="text-xs font-medium tracking-wide text-stone-400 uppercase">
+          <p className="text-xs font-semibold text-[#A78BFA]">
             {state.bookings.length} {state.bookings.length === 1 ? 'booking' : 'bookings'}
           </p>
         )}
       </div>
 
       {state.status === 'loading' && (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-busy="true"
-          className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center"
-        >
-          <p className="text-sm font-medium text-amber-200">Loading customer bookings…</p>
+        <div role="status" aria-live="polite" aria-busy="true" className="space-y-4">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-4 text-center">
+            <p className="text-sm font-medium text-[#A78BFA]">Loading customer bookings…</p>
+          </div>
+          <div
+            aria-hidden="true"
+            className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#161C30] p-5"
+          >
+            <div className="skeleton-shimmer h-8 w-full rounded-lg" />
+            <div className="skeleton-shimmer h-8 w-full rounded-lg" />
+            <div className="skeleton-shimmer h-8 w-3/4 rounded-lg" />
+          </div>
         </div>
       )}
 
       {state.status === 'error' && (
         <div
           role="alert"
-          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-950/35 px-6 py-5 sm:flex-row sm:items-center"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-6 py-5 sm:flex-row sm:items-center"
         >
-          <p className="text-sm text-rose-200">{state.message}</p>
+          <p className="text-sm text-[#FECDD3]">{state.message}</p>
           {state.retryable && (
             <button
               type="button"
               onClick={handleRetry}
-              className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e]"
+              className="btn-primary-gradient inline-flex shrink-0 items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30]"
             >
               Retry
             </button>
@@ -454,9 +447,9 @@ export default function AdminBookings({ accessToken, onUnauthorized }: AdminBook
       )}
 
       {state.status === 'loaded' && state.bookings.length === 0 && (
-        <div className="rounded-2xl border border-amber-500/20 bg-[#12100e] px-6 py-10 text-center">
-          <p className="text-base font-medium text-stone-300">No bookings yet.</p>
-          <p className="mt-1 text-sm text-stone-400">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#161C30] px-6 py-10 text-center">
+          <p className="text-base font-semibold text-[#F8FAFC]">No bookings yet.</p>
+          <p className="mt-1 text-sm text-[#A3ADC2]">
             Customer ticket purchases and cancellations will appear here as they happen.
           </p>
         </div>

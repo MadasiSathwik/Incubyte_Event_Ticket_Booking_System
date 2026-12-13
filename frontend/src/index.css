@@ -3,46 +3,74 @@
 @layer base {
   :root {
     color-scheme: dark;
+    --bg-canvas: #080b14;
+    --bg-secondary: #101525;
+    --bg-card: #161c30;
+    --bg-elevated: #1c2440;
+    --violet-primary: #6d4aff;
+    --violet-light: #a78bfa;
+    --cyan-secondary: #22d3ee;
+    --text-primary: #f8fafc;
+    --text-secondary: #a3adc2;
+    --text-muted: #94a3b8;
+    --status-success: #34d399;
+    --status-danger: #fb7185;
+    --status-limited: #fb923c;
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --border-accent: rgba(167, 139, 250, 0.34);
+    --shadow-violet: 0 24px 56px -18px rgba(109, 74, 255, 0.32);
+    --btn-gradient: linear-gradient(135deg, #6542e8 0%, #5341cf 100%);
+    --btn-gradient-hover: linear-gradient(135deg, #7453f6 0%, #614ee0 100%);
   }
 
+  html,
   body {
     margin: 0;
-    background-color: #090807;
-    color: #faf7f2;
-    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow-x: clip;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 }
 
-@keyframes poster-spotlight-sweep {
-  0% {
-    opacity: 0;
-    transform: translateX(-110%) skewX(-14deg);
-  }
-  20% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(130%) skewX(-14deg);
-  }
+.btn-primary-gradient {
+  background-image: var(--btn-gradient);
+  color: #ffffff;
+  box-shadow: 0 12px 28px -12px rgba(109, 74, 255, 0.72);
+  transition: background-image 180ms ease, filter 180ms ease, transform 160ms ease, box-shadow 180ms ease;
+}
+
+.btn-primary-gradient:hover:not(:disabled) {
+  background-image: var(--btn-gradient-hover);
+  box-shadow: 0 16px 34px -12px rgba(109, 74, 255, 0.88);
+}
+
+.btn-primary-gradient:active:not(:disabled) {
+  transform: translateY(1px);
+  filter: brightness(0.95);
+}
+
+.btn-primary-gradient:disabled {
+  background-image: none;
+  background-color: rgba(109, 74, 255, 0.38);
+  color: rgba(248, 250, 252, 0.65);
+  box-shadow: none;
 }
 
 @keyframes cinema-stage-drift {
   0% {
-    transform: scale(1.03) translate3d(0%, 0%, 0);
+    transform: scale(1.02) translate3d(0%, 0%, 0);
   }
   100% {
-    transform: scale(1.075) translate3d(-1.2%, -0.8%, 0);
+    transform: scale(1.065) translate3d(-1.1%, -0.7%, 0);
   }
 }
 
 @keyframes cinema-atmosphere-breath {
   0% {
-    opacity: 0.72;
+    opacity: 0.68;
   }
   100% {
     opacity: 0.96;
@@ -51,7 +79,7 @@
 
 @keyframes cinema-stagger-rise {
   0% {
-    opacity: 0.2;
+    opacity: 0;
     transform: translateY(10px);
   }
   100% {
@@ -71,23 +99,10 @@
   }
 }
 
-@keyframes poster-title-reveal {
-  0% {
-    opacity: 0.15;
-    clip-path: inset(0 100% 0 0);
-    transform: translateY(6px);
-  }
-  100% {
-    opacity: 1;
-    clip-path: inset(0 0 0 0);
-    transform: translateY(0);
-  }
-}
-
 @keyframes dashboard-card-enter {
   0% {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
   }
   100% {
     opacity: 1;
@@ -109,7 +124,7 @@
 @keyframes cancel-dialog-enter {
   0% {
     opacity: 0;
-    transform: translateY(6px) scale(0.97);
+    transform: translateY(6px) scale(0.965);
   }
   100% {
     opacity: 1;
@@ -126,87 +141,10 @@
   }
 }
 
-.poster-spotlight {
-  background: linear-gradient(
-    105deg,
-    transparent 0%,
-    rgba(251, 191, 36, 0.06) 25%,
-    rgba(251, 191, 36, 0.34) 50%,
-    rgba(245, 158, 11, 0.08) 74%,
-    transparent 100%
-  );
-  animation: poster-spotlight-sweep 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.poster-title-reveal {
-  animation: poster-title-reveal 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.dashboard-reveal {
-  animation: dashboard-card-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.admin-form-reveal {
-  animation: dashboard-card-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.event-card-reveal {
-  animation: dashboard-card-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.ticket-stub-reveal,
-.booking-ticket-reveal {
-  animation: ticket-stub-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.cancel-dialog-reveal {
-  animation: cancel-dialog-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.cancel-backdrop-reveal {
-  animation: cancel-backdrop-enter 180ms ease-out both;
-}
-
-.stage-ambient-glow {
-  background:
-    radial-gradient(ellipse 78% 60% at 24% 12%, rgba(245, 158, 11, 0.22), transparent 68%),
-    radial-gradient(circle at 82% 88%, rgba(217, 119, 6, 0.12), transparent 58%);
-}
-
-.cinema-backdrop-motion {
-  animation: cinema-stage-drift 26s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-.cinema-atmosphere-pulse {
-  background: radial-gradient(
-    ellipse 62% 55% at 24% 42%,
-    rgba(245, 158, 11, 0.14),
-    transparent 70%
-  );
-  animation: cinema-atmosphere-breath 9s ease-in-out infinite alternate;
-}
-
-.cinema-stagger-1 {
-  animation: cinema-stagger-rise 460ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
-}
-
-.cinema-stagger-2 {
-  animation: cinema-stagger-rise 640ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
-}
-
-.cinema-stagger-3 {
-  animation: cinema-stagger-rise 540ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
-}
-
-.auth-panel-switch {
-  animation: auth-panel-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 @keyframes booking-drawer-enter {
   0% {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translateX(28px);
   }
   100% {
     opacity: 1;
@@ -219,8 +157,109 @@
     transform: scale(1.015);
   }
   100% {
-    transform: scale(1.055);
+    transform: scale(1.05);
   }
+}
+
+@keyframes hero-crossfade-in {
+  0% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-shimmer-sweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes success-check-stroke {
+  0% {
+    stroke-dashoffset: 28;
+    opacity: 0.25;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes quantity-pulse {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.dashboard-reveal {
+  animation: dashboard-card-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-form-reveal {
+  animation: dashboard-card-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.event-card-reveal {
+  animation: dashboard-card-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--card-index, 0), 8) * 35ms);
+}
+
+.ticket-stub-reveal,
+.booking-ticket-reveal {
+  animation: ticket-stub-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--card-index, 0), 6) * 35ms);
+}
+
+.cancel-dialog-reveal {
+  animation: cancel-dialog-enter 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cancel-backdrop-reveal {
+  animation: cancel-backdrop-enter 190ms ease-out both;
+}
+
+.stage-ambient-glow {
+  background:
+    radial-gradient(ellipse 78% 60% at 18% 10%, rgba(109, 74, 255, 0.2), transparent 68%),
+    radial-gradient(circle at 86% 88%, rgba(34, 211, 238, 0.12), transparent 58%);
+}
+
+.cinema-backdrop-motion {
+  animation: cinema-stage-drift 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.cinema-atmosphere-pulse {
+  background:
+    radial-gradient(ellipse 58% 52% at 22% 38%, rgba(109, 74, 255, 0.22), transparent 68%),
+    radial-gradient(ellipse 46% 42% at 78% 64%, rgba(34, 211, 238, 0.14), transparent 72%);
+  animation: cinema-atmosphere-breath 9s ease-in-out infinite alternate;
+}
+
+.cinema-stagger-1 {
+  animation: cinema-stagger-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.cinema-stagger-2 {
+  animation: cinema-stagger-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both;
+}
+
+.cinema-stagger-3 {
+  animation: cinema-stagger-rise 480ms cubic-bezier(0.22, 1, 0.36, 1) 190ms both;
+}
+
+.auth-panel-switch {
+  animation: auth-panel-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .booking-drawer-shell {
@@ -230,57 +269,92 @@
   max-height: 100dvh;
 }
 
+@media (min-width: 1024px) {
+  .admin-sidebar-shell {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    width: 17rem;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+}
+
 .booking-drawer-reveal {
-  animation: booking-drawer-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: booking-drawer-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hero-crossfade-slide {
+  animation: hero-crossfade-in 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .hero-content-stagger-1 {
-  animation: cinema-stagger-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+  animation: cinema-stagger-rise 380ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
 }
 
 .hero-content-stagger-2 {
-  animation: cinema-stagger-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both;
+  animation: cinema-stagger-rise 500ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
 }
 
 .hero-content-stagger-3 {
-  animation: cinema-stagger-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) 190ms both;
+  animation: cinema-stagger-rise 460ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both;
 }
 
 .discovery-card-image,
 .discovery-hero-image {
-  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .discovery-hero-image {
-  animation: hero-depth-float 20s ease-in-out infinite alternate;
+  animation: hero-depth-float 22s ease-in-out infinite alternate;
 }
 
-.group:hover .discovery-card-image {
-  transform: scale(1.045);
+.group:hover .discovery-card-image,
+.group:focus-within .discovery-card-image {
+  transform: scale(1.04);
 }
 
 .group:hover .discovery-hero-image {
   transform: scale(1.03);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .poster-spotlight {
-    animation: none;
-    opacity: 0;
-  }
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(22, 28, 48, 0.9) 0%,
+    rgba(28, 36, 64, 0.95) 50%,
+    rgba(22, 28, 48, 0.9) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer-sweep 1.6s ease-in-out infinite;
+}
 
+.success-check-draw {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 0;
+  animation: success-check-stroke 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.quantity-pop {
+  animation: quantity-pulse 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
   .group:hover .discovery-card-image,
+  .group:focus-within .discovery-card-image,
   .group:hover .discovery-hero-image {
     transform: none;
   }
 
   .booking-drawer-reveal,
+  .hero-crossfade-slide,
   .hero-content-stagger-1,
   .hero-content-stagger-2,
   .hero-content-stagger-3,
   .discovery-hero-image,
-
-  .poster-title-reveal,
   .dashboard-reveal,
   .admin-form-reveal,
   .event-card-reveal,
@@ -293,12 +367,15 @@
   .cinema-stagger-1,
   .cinema-stagger-2,
   .cinema-stagger-3,
-  .auth-panel-switch {
+  .auth-panel-switch,
+  .skeleton-shimmer,
+  .success-check-draw,
+  .quantity-pop {
     animation: none;
     opacity: 1;
-    clip-path: none;
     transform: none;
     will-change: auto;
+    stroke-dashoffset: 0;
   }
 
   *,

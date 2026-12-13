@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type CSSProperties, useState } from 'react'
 import { getCustomerEventAvailability } from './eventAvailability'
 import { FALLBACK_EVENT_ARTWORK, resolveEventArtwork } from './eventArtwork'
 import { formatIndianDecimalPrice, formatLocalDateTime } from './formatting'
@@ -6,6 +6,7 @@ import type { UpcomingEvent } from './UpcomingEventsDashboard'
 
 interface EventDiscoveryCardProps {
   event: UpcomingEvent
+  cardIndex?: number
   nowMs?: number
   bookingError: string | null
   isAnyBookingPending: boolean
@@ -28,11 +29,13 @@ function formatSeatsLabel(seatsAvailable: number): string {
 }
 
 /**
- * Poster-first event discovery card displaying vibrant category photography,
- * floating date badge, location, seat availability, INR pricing, and Book Now CTA.
+ * Poster-first event discovery card with consistent 16:9 artwork, elevation on hover/focus-within,
+ * crisp state indicators (Available, Limited availability, Free admission, Coming Soon, Sold Out,
+ * Booking Closed), readable countdown, and violet Book Now action.
  */
 export default function EventDiscoveryCard({
   event,
+  cardIndex = 0,
   nowMs = Date.now(),
   bookingError,
   isAnyBookingPending,
@@ -57,11 +60,13 @@ export default function EventDiscoveryCard({
         ? 'Sold Out'
         : 'Book Now'
 
+  const cardStyle = { '--card-index': cardIndex } as CSSProperties
+
   return (
-    <li className="event-card-reveal flex min-w-0">
-      <article className="group flex w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#14111f] shadow-[0_24px_64px_-24px_rgba(0,0,0,0.85)] transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-amber-400/45">
+    <li className="event-card-reveal flex min-w-0" style={cardStyle}>
+      <article className="group flex w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.08] bg-[#161C30] shadow-[0_18px_48px_-22px_rgba(8,11,20,0.9)] transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-1 hover:border-[#6D4AFF]/55 hover:shadow-[0_24px_56px_-18px_rgba(109,74,255,0.34)] focus-within:-translate-y-1 focus-within:border-[#6D4AFF]/60 focus-within:shadow-[0_24px_56px_-18px_rgba(109,74,255,0.34)]">
         <div>
-          <div className="relative h-52 overflow-hidden bg-[#09080f] sm:h-56">
+          <div className="relative aspect-video w-full overflow-hidden bg-[#080B14]">
             <img
               src={imageSrc}
               alt=""
@@ -70,75 +75,93 @@ export default function EventDiscoveryCard({
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#14111f] to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#161C30] to-transparent"
             />
 
             <div className="absolute inset-x-3.5 top-3.5 flex items-center justify-between gap-2">
               {dateBadge !== null ? (
-                <span className="inline-flex items-center rounded-lg bg-[#09080f]/80 px-2.5 py-1 text-xs font-bold tracking-wide text-amber-200 uppercase backdrop-blur-xs">
+                <span className="inline-flex items-center rounded-lg border border-white/15 bg-[#080B14]/82 px-2.5 py-1 text-xs font-semibold text-[#F8FAFC] backdrop-blur-xs">
                   {dateBadge}
                 </span>
               ) : (
                 <span />
               )}
-              <span className="inline-flex items-center rounded-full bg-fuchsia-600/80 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-white capitalize backdrop-blur-xs">
+              <span className="inline-flex items-center rounded-full border border-[#A78BFA]/35 bg-[#101525]/82 px-2.5 py-0.5 text-xs font-medium text-[#A78BFA] capitalize backdrop-blur-xs">
                 {event.category}
               </span>
             </div>
           </div>
 
           <div className="space-y-3 px-4 pt-3.5 pb-4 sm:px-5">
-            <h3 className="min-w-0 break-words text-xl leading-snug font-extrabold tracking-[-0.02em] text-white">
+            <h3 className="min-w-0 break-words text-lg leading-snug font-bold tracking-tight text-[#F8FAFC] sm:text-xl">
               {event.name}
             </h3>
 
-            <dl className="space-y-2 text-sm text-zinc-300">
+            <dl className="space-y-2 text-sm text-[#A3ADC2]">
               <div className="flex items-center gap-2">
                 <dt className="sr-only">Venue</dt>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="shrink-0 text-amber-300">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                  className="shrink-0 text-[#22D3EE]"
+                >
                   <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z" />
                   <circle cx="12" cy="11" r="2.2" />
                 </svg>
-                <dd className="min-w-0 truncate font-medium text-zinc-100">{event.venue}</dd>
+                <dd className="min-w-0 truncate font-medium text-[#F8FAFC]">{event.venue}</dd>
               </div>
 
               <div className="flex items-center gap-2">
                 <dt className="sr-only">Starts</dt>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="shrink-0 text-fuchsia-300">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                  className="shrink-0 text-[#A78BFA]"
+                >
                   <rect x="3" y="4" width="18" height="18" rx="2" />
                   <path d="M16 2v4M8 2v4M3 10h18" />
                 </svg>
-                <dd className="min-w-0 truncate text-zinc-300">
+                <dd className="min-w-0 truncate text-[#A3ADC2]">
                   <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
                 </dd>
               </div>
             </dl>
 
             {availability.isLimited && (
-              <p className="inline-flex items-center rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-amber-200 uppercase">
+              <p className="inline-flex items-center rounded-full border border-[#FB923C]/45 bg-[#FB923C]/12 px-2.5 py-0.5 text-xs font-semibold text-[#FB923C]">
                 Limited availability
               </p>
             )}
 
             {availability.isScheduled && !availability.isStarted && (
-              <div className="space-y-1.5 rounded-xl border border-violet-400/30 bg-violet-950/35 px-3 py-2.5 text-xs">
+              <div className="space-y-1.5 rounded-xl border border-[#22D3EE]/25 bg-[#101525] px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center rounded-full bg-violet-500/80 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.14em] text-white uppercase">
+                  <span className="inline-flex items-center rounded-full border border-[#22D3EE]/35 bg-[#22D3EE]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#22D3EE]">
                     Coming Soon
                   </span>
                   {availability.countdownLabel !== null && (
-                    <span className="font-mono text-xs font-bold text-amber-300">
+                    <span className="font-mono text-xs font-bold text-[#A78BFA]">
                       <span className="sr-only">Opens in </span>
                       {availability.countdownLabel}{' '}
                     </span>
                   )}
                 </div>
                 {availability.formattedReleaseDateTime !== null && (
-                  <p className="text-zinc-200">
+                  <p className="text-[#A3ADC2]">
                     Tickets open{' '}
                     <time
                       dateTime={availability.bookingOpensAt ?? undefined}
-                      className="font-semibold text-amber-200"
+                      className="font-semibold text-[#F8FAFC]"
                     >
                       {availability.formattedReleaseDateTime}
                     </time>
@@ -153,24 +176,36 @@ export default function EventDiscoveryCard({
           {bookingError !== null && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-500/40 bg-rose-950/45 px-3 py-2 text-xs text-rose-200"
+              className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3 py-2 text-xs text-[#FECDD3]"
             >
               {bookingError}
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
             <div>
               {availability.isFree ? (
-                <p className="text-base font-black text-amber-300">Free admission</p>
+                <p className="text-base font-bold text-[#34D399]">Free admission</p>
               ) : (
-                <p className="inline-flex items-baseline gap-0.5 text-lg font-black text-amber-300 tabular-nums">
+                <p className="inline-flex items-baseline gap-0.5 text-lg font-extrabold text-[#F8FAFC] tabular-nums">
                   <span className="sr-only">INR </span>
-                  <span aria-hidden="true">₹</span>
+                  <span aria-hidden="true" className="text-[#A78BFA]">
+                    ₹
+                  </span>
                   <span>{formatIndianDecimalPrice(event.ticket_price)}</span>
                 </p>
               )}
-              <p className="text-xs font-medium text-zinc-400">
+              <p
+                className={`text-xs font-medium ${
+                  availability.isStarted || availability.isSoldOut
+                    ? 'text-[#FB7185]'
+                    : availability.isLimited
+                      ? 'text-[#FB923C]'
+                      : availability.isScheduled
+                        ? 'text-[#22D3EE]'
+                        : 'text-[#34D399]'
+                }`}
+              >
                 {availability.isStarted
                   ? 'Event started'
                   : availability.isScheduled
@@ -185,7 +220,11 @@ export default function EventDiscoveryCard({
               type="button"
               disabled={isActionDisabled}
               onClick={(clickEvent) => onBookNow(event, clickEvent.currentTarget)}
-              className="inline-flex shrink-0 items-center justify-center rounded-full bg-amber-400 px-4 py-2 text-xs font-bold tracking-wider text-[#09080f] uppercase transition-[background-color,transform] duration-150 hover:bg-amber-300 active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#14111f] disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-300"
+              className={`inline-flex shrink-0 items-center justify-center rounded-xl px-4 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] ${
+                isActionDisabled
+                  ? 'cursor-not-allowed bg-[#1C2440] text-[#94A3B8] opacity-75'
+                  : 'btn-primary-gradient'
+              }`}
             >
               {actionLabel}
             </button>

@@ -42,8 +42,8 @@ interface BookingDrawerProps {
 }
 
 /**
- * Full-viewport portal slide-over booking drawer docked to the right edge with body scroll lock,
- * compact poster artwork, scrollable reservation details, quantity stepper, and sticky footer.
+ * Full-viewport portal checkout reservation drawer docked on the right with backdrop fade/blur,
+ * event photography, scrollable reservation summary, animated totals, and sticky primary CTA.
  */
 export default function BookingDrawer({
   event,
@@ -151,7 +151,7 @@ export default function BookingDrawer({
 
   return createPortal(
     <div
-      className="cancel-backdrop-reveal fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs"
+      className="cancel-backdrop-reveal fixed inset-0 z-50 flex justify-end bg-[#080B14]/75 backdrop-blur-sm"
       onClick={(clickEvent) => {
         if (clickEvent.target === clickEvent.currentTarget && !isPending) {
           onClose()
@@ -165,9 +165,9 @@ export default function BookingDrawer({
         aria-labelledby="booking-drawer-title"
         aria-describedby="booking-drawer-description"
         onKeyDown={handleDrawerKeyDown}
-        className="booking-drawer-shell booking-drawer-reveal flex w-full flex-col overflow-hidden border-l border-white/12 bg-[#13101d] shadow-[0_32px_90px_-12px_rgba(0,0,0,0.95)] sm:w-[460px] lg:w-[480px]"
+        className="booking-drawer-shell booking-drawer-reveal flex w-full flex-col overflow-hidden border-l border-white/10 bg-[#161C30] shadow-[0_32px_90px_-12px_rgba(8,11,20,0.98)] sm:w-[460px] lg:w-[480px]"
       >
-        <div className="relative h-32 shrink-0 overflow-hidden bg-[#09080f] sm:h-36">
+        <div className="relative h-32 shrink-0 overflow-hidden bg-[#080B14] sm:h-36">
           <img
             src={imageSrc}
             alt=""
@@ -176,7 +176,7 @@ export default function BookingDrawer({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#13101d] via-[#13101d]/25 to-black/45"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#161C30] via-[#161C30]/35 to-[#080B14]/55"
           />
           <button
             ref={closeButtonRef}
@@ -184,7 +184,7 @@ export default function BookingDrawer({
             disabled={isPending}
             aria-label="Close booking panel"
             onClick={onClose}
-            className="absolute top-3.5 right-3.5 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#09080f]/80 text-white transition-colors duration-150 hover:border-amber-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="absolute top-3.5 right-3.5 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#080B14]/82 text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA] hover:text-[#A78BFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
@@ -195,51 +195,57 @@ export default function BookingDrawer({
         <form onSubmit={handleFormSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:px-6">
             <div>
-              <span className="inline-flex items-center rounded-full border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-fuchsia-200 uppercase">
+              <span className="inline-flex items-center rounded-full border border-[#A78BFA]/35 bg-[#101525] px-2.5 py-0.5 text-xs font-medium text-[#A78BFA] capitalize">
                 {event.category}
               </span>
               <h3
                 id="booking-drawer-title"
-                className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl"
+                className="mt-2 text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
               >
                 Reserve your tickets
               </h3>
               <p
                 id="booking-drawer-description"
-                className="mt-1 break-words text-base font-semibold text-amber-300"
+                className="mt-1 break-words text-base font-semibold text-[#A78BFA]"
               >
                 {event.name}
               </p>
             </div>
 
-            <dl className="grid grid-cols-1 gap-3 border-y border-white/10 py-3.5 text-sm sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-3.5 rounded-2xl border border-white/[0.08] bg-[#101525] p-4 text-sm sm:grid-cols-2">
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
-                  Venue
-                </dt>
-                <dd className="mt-1 break-words font-medium text-zinc-100">{event.venue}</dd>
+                <dt className="text-xs font-medium text-[#94A3B8]">Venue</dt>
+                <dd className="mt-1 break-words font-medium text-[#F8FAFC]">{event.venue}</dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
-                  Starts
-                </dt>
-                <dd className="mt-1 break-words font-medium text-zinc-100">
+                <dt className="text-xs font-medium text-[#94A3B8]">Starts</dt>
+                <dd className="mt-1 break-words font-medium text-[#F8FAFC]">
                   <time dateTime={event.starts_at}>{formatLocalDateTime(event.starts_at)}</time>
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
-                  Ticket price
-                </dt>
-                <dd className="mt-1 font-semibold text-amber-300">
-                  {availability.isFree ? 'Free admission' : `₹${displayUnitPrice}`}
+                <dt className="text-xs font-medium text-[#94A3B8]">Ticket price</dt>
+                <dd className="mt-1 font-semibold text-[#F8FAFC] tabular-nums">
+                  {availability.isFree ? (
+                    <span className="text-[#34D399]">Free admission</span>
+                  ) : (
+                    `₹${displayUnitPrice}`
+                  )}
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
-                  Availability
-                </dt>
-                <dd className="mt-1 font-medium text-zinc-100">
+                <dt className="text-xs font-medium text-[#94A3B8]">Availability</dt>
+                <dd
+                  className={`mt-1 font-medium ${
+                    availability.isStarted || availability.isSoldOut
+                      ? 'text-[#FB7185]'
+                      : availability.isLimited
+                        ? 'text-[#FB923C]'
+                        : availability.isScheduled
+                          ? 'text-[#22D3EE]'
+                          : 'text-[#34D399]'
+                  }`}
+                >
                   {availability.isStarted
                     ? 'Booking Closed'
                     : availability.isScheduled
@@ -253,10 +259,10 @@ export default function BookingDrawer({
 
             <div>
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor={ticketsInputId} className="text-sm font-semibold text-zinc-100">
+                <label htmlFor={ticketsInputId} className="text-sm font-medium text-[#F8FAFC]">
                   Tickets
                 </label>
-                <span className="text-xs text-zinc-400">
+                <span className="text-xs text-[#94A3B8]">
                   Max {Math.max(1, event.seats_available)}
                 </span>
               </div>
@@ -267,7 +273,7 @@ export default function BookingDrawer({
                   aria-label="Decrease tickets"
                   disabled={isActionDisabled || numericDraft <= 1}
                   onClick={() => handleStepQuantity(-1)}
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-lg font-bold text-white transition-colors duration-150 hover:border-amber-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-[#101525] text-lg font-bold text-[#F8FAFC] transition-all duration-150 hover:border-[#6D4AFF] hover:bg-[#1C2440] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   &minus;
                 </button>
@@ -284,7 +290,7 @@ export default function BookingDrawer({
                   onChange={(changeEvent) => onQuantityChange(event.id, changeEvent.target.value)}
                   disabled={!availability.canBook}
                   readOnly={isPending}
-                  className="block h-11 w-full min-w-0 rounded-xl border border-white/15 bg-[#09080f] px-3 text-center text-base font-bold text-white transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="block h-11 w-full min-w-0 rounded-xl border border-slate-700/80 bg-[#080B14] px-3 text-center text-base font-bold text-[#F8FAFC] transition-colors duration-150 focus:border-[#6D4AFF] focus:bg-[#101525] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/70 disabled:cursor-not-allowed disabled:opacity-50"
                 />
 
                 <button
@@ -292,16 +298,16 @@ export default function BookingDrawer({
                   aria-label="Increase tickets"
                   disabled={isActionDisabled || numericDraft >= event.seats_available}
                   onClick={() => handleStepQuantity(1)}
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-lg font-bold text-white transition-colors duration-150 hover:border-amber-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-[#101525] text-lg font-bold text-[#F8FAFC] transition-all duration-150 hover:border-[#6D4AFF] hover:bg-[#1C2440] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   +
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-white/5 px-4 py-3 text-sm text-zinc-300">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#101525] px-4 py-3 text-sm text-[#A3ADC2]">
               <span>Price breakdown</span>
-              <span className="font-medium text-white tabular-nums">
+              <span key={quantityInput} className="quantity-pop font-medium text-[#F8FAFC] tabular-nums">
                 {validQuantity !== null
                   ? availability.isFree
                     ? `${validQuantity} × Free (₹0.00)`
@@ -311,7 +317,7 @@ export default function BookingDrawer({
             </div>
 
             {!availability.canBook && (
-              <p className="text-xs font-medium text-zinc-300">
+              <p className="text-xs font-medium text-[#A3ADC2]">
                 {availability.isStarted
                   ? 'Booking Closed — this event has already started.'
                   : availability.isScheduled
@@ -323,7 +329,7 @@ export default function BookingDrawer({
             {errorMessage !== null && (
               <div
                 role="alert"
-                className="rounded-xl border border-rose-500/40 bg-rose-950/45 px-3.5 py-2.5 text-sm text-rose-200"
+                className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
               >
                 {errorMessage}
               </div>
@@ -332,14 +338,22 @@ export default function BookingDrawer({
 
           <div
             data-testid="booking-drawer-footer"
-            className="shrink-0 space-y-3 border-t border-white/10 bg-[#13101d] px-5 py-4 shadow-[0_-16px_36px_-18px_rgba(0,0,0,0.9)] sm:px-6"
+            className="shrink-0 space-y-3 border-t border-white/10 bg-[#101525] px-5 py-4 shadow-[0_-16px_36px_-18px_rgba(8,11,20,0.95)] sm:px-6"
           >
             <div className="flex items-baseline justify-between gap-4">
-              <span className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">
-                Total amount
-              </span>
-              <span className="font-mono text-xl font-black text-amber-300 tabular-nums">
-                {displayTotal !== null ? `₹${displayTotal}` : '—'}
+              <span className="text-xs font-medium text-[#94A3B8]">Total amount</span>
+              <span
+                key={displayTotal ?? 'empty'}
+                className="quantity-pop font-mono text-xl font-extrabold text-[#F8FAFC] tabular-nums"
+              >
+                {displayTotal !== null ? (
+                  <>
+                    <span className="text-[#A78BFA]">₹</span>
+                    {displayTotal}
+                  </>
+                ) : (
+                  '—'
+                )}
               </span>
             </div>
 
@@ -348,14 +362,14 @@ export default function BookingDrawer({
                 type="button"
                 disabled={isPending}
                 onClick={onClose}
-                className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-transparent px-4 py-3 text-sm font-semibold text-zinc-200 transition-colors duration-150 hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-[#1C2440] px-4 py-3 text-sm font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#253054] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isActionDisabled}
-                className="inline-flex flex-1 items-center justify-center rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-[#09080f] transition-[background-color,transform] duration-150 hover:bg-amber-300 active:translate-y-px active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13101d] disabled:cursor-not-allowed disabled:bg-amber-400/50"
+                className="btn-primary-gradient inline-flex flex-1 items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101525] disabled:cursor-not-allowed"
               >
                 {isPending
                   ? 'Booking…'

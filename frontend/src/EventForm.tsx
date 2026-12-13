@@ -133,7 +133,7 @@ const EVENT_FIELDS: ReadonlyArray<EventFieldConfig> = [
 ]
 
 const INPUT_CLASS_NAME =
-  'mt-1.5 block w-full min-w-0 rounded-lg border bg-[#0d0b09] px-3.5 py-2.5 text-base text-[#faf7f2] placeholder:text-stone-500 transition-colors duration-150 focus:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] read-only:cursor-not-allowed read-only:bg-[#0a0908] read-only:text-stone-300 read-only:opacity-75 sm:text-sm'
+  'mt-1.5 block w-full min-w-0 rounded-xl border bg-[#080B14]/85 px-3.5 py-2.5 text-base text-[#F8FAFC] placeholder:text-[#94A3B8]/65 transition-[border-color,box-shadow,background-color] duration-150 focus:border-[#6D4AFF] focus:bg-[#101525] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] read-only:cursor-not-allowed read-only:bg-[#101525] read-only:text-[#94A3B8] read-only:opacity-80 sm:text-sm'
 
 function parseLocalDateTimeToUtc(
   rawValue: string,
@@ -550,30 +550,28 @@ export default function EventForm({
   const hasReleaseInputError = releaseInputError !== undefined
 
   return (
-    <div className="admin-form-reveal relative overflow-hidden rounded-2xl border border-amber-500/25 bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-8">
+    <div className="admin-form-reveal relative overflow-hidden rounded-2xl border border-white/10 bg-[#161C30] p-5 shadow-[0_24px_64px_-24px_rgba(8,11,20,0.92)] sm:p-8">
       <div
         aria-hidden="true"
-        className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-50"
+        className="stage-ambient-glow pointer-events-none absolute inset-0 opacity-45"
       />
 
       <div className="relative z-10 space-y-6">
-        <div className="border-b border-amber-500/20 pb-4">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-amber-300/85 uppercase">
-            {eyebrow}
-          </p>
+        <div className="border-b border-white/[0.08] pb-4">
+          <p className="text-xs font-semibold text-[#22D3EE]">{eyebrow}</p>
           <h3
             id={headingId}
-            className="mt-1 text-xl font-extrabold tracking-tight text-[#faf7f2] sm:text-2xl"
+            className="mt-1 text-xl font-bold tracking-tight text-[#F8FAFC] sm:text-2xl"
           >
             {title}
           </h3>
           {description !== undefined && (
-            <p className="mt-1.5 text-sm leading-relaxed text-stone-300">{description}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#A3ADC2]">{description}</p>
           )}
         </div>
 
         <form noValidate aria-labelledby={headingId} onSubmit={handleFormSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-white/[0.06] bg-[#101525]/70 p-4 sm:grid-cols-2 sm:p-5">
             {EVENT_FIELDS.map((field, index) => {
               const inputId = `${formInstanceId}-${field.key}`
               const errorId = `${inputId}-error`
@@ -589,7 +587,7 @@ export default function EventForm({
 
               return (
                 <div key={field.key} className={`min-w-0 ${field.colSpanClass ?? ''}`}>
-                  <label htmlFor={inputId} className="block text-sm font-medium text-stone-200">
+                  <label htmlFor={inputId} className="block text-sm font-medium text-[#F8FAFC]">
                     {field.label}
                   </label>
                   <input
@@ -611,16 +609,16 @@ export default function EventForm({
                     aria-invalid={hasError ? true : undefined}
                     aria-describedby={describedBy.length > 0 ? describedBy : undefined}
                     className={`${INPUT_CLASS_NAME} ${
-                      hasError ? 'border-rose-500/70' : 'border-stone-700'
+                      hasError ? 'border-[#FB7185]/70' : 'border-slate-700/80 hover:border-slate-500/80'
                     }`}
                   />
                   {hasReadOnlyHint && (
-                    <p id={hintId} className="mt-1.5 text-xs text-stone-400">
+                    <p id={hintId} className="mt-1.5 text-xs text-[#94A3B8]">
                       {field.readOnlyHint}
                     </p>
                   )}
                   {hasError && (
-                    <p id={errorId} className="mt-1.5 text-xs font-medium text-rose-300">
+                    <p id={errorId} className="mt-1.5 text-xs font-medium text-[#FB7185]">
                       {fieldError}
                     </p>
                   )}
@@ -629,21 +627,19 @@ export default function EventForm({
             })}
           </div>
 
-          <fieldset className="space-y-4 rounded-xl border border-amber-500/20 bg-[#0d0b09]/70 p-4 sm:p-5">
-            <legend className="px-1.5 text-sm font-semibold tracking-wide text-amber-200">
-              Ticket release
-            </legend>
-            <p className="text-xs leading-relaxed text-stone-400">
+          <fieldset className="space-y-4 rounded-xl border border-white/[0.08] bg-[#101525]/85 p-4 sm:p-5">
+            <legend className="px-1.5 text-sm font-semibold text-[#A78BFA]">Ticket release</legend>
+            <p className="text-xs leading-relaxed text-[#A3ADC2]">
               Choose whether customers can book tickets immediately upon publishing or wait until a
               scheduled local release time (saved in UTC).
             </p>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div
-                className={`rounded-xl border p-3.5 transition-colors duration-150 motion-reduce:transition-none ${
+                className={`rounded-xl border p-3.5 transition-all duration-150 motion-reduce:transition-none ${
                   values.releaseMode === 'immediate'
-                    ? 'border-amber-400/65 bg-amber-400/10'
-                    : 'border-stone-700/80 bg-[#0d0b09] hover:border-stone-500'
+                    ? 'border-[#6D4AFF]/70 bg-[#6D4AFF]/15'
+                    : 'border-slate-700/75 bg-[#080B14]/70 hover:border-slate-500/80'
                 }`}
               >
                 <div className="flex items-start gap-3">
@@ -656,12 +652,12 @@ export default function EventForm({
                     disabled={isSubmitting}
                     aria-describedby={immediateHintId}
                     onChange={() => handleReleaseModeChange('immediate')}
-                    className="mt-1 h-4 w-4 shrink-0 border-stone-600 bg-[#0d0b09] text-amber-400 accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+                    className="mt-1 h-4 w-4 shrink-0 border-slate-600 bg-[#080B14] text-[#6D4AFF] accent-[#6D4AFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101525]"
                   />
                   <div className="min-w-0">
                     <label
                       htmlFor={immediateRadioId}
-                      className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#faf7f2]"
+                      className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#F8FAFC]"
                     >
                       <svg
                         viewBox="0 0 20 20"
@@ -671,7 +667,7 @@ export default function EventForm({
                         stroke="currentColor"
                         strokeWidth="1.75"
                         aria-hidden="true"
-                        className="shrink-0 text-amber-300"
+                        className="shrink-0 text-[#A78BFA]"
                       >
                         <path
                           d="M11.5 2.5 4.5 11h5l-1 6.5 7-8.5h-5l1-6.5Z"
@@ -680,7 +676,7 @@ export default function EventForm({
                       </svg>
                       Release immediately
                     </label>
-                    <p id={immediateHintId} className="mt-1 text-xs text-stone-400">
+                    <p id={immediateHintId} className="mt-1 text-xs text-[#94A3B8]">
                       Customers can start booking right away as soon as seats are available.
                     </p>
                   </div>
@@ -688,10 +684,10 @@ export default function EventForm({
               </div>
 
               <div
-                className={`rounded-xl border p-3.5 transition-colors duration-150 motion-reduce:transition-none ${
+                className={`rounded-xl border p-3.5 transition-all duration-150 motion-reduce:transition-none ${
                   values.releaseMode === 'scheduled'
-                    ? 'border-amber-400/65 bg-amber-400/10'
-                    : 'border-stone-700/80 bg-[#0d0b09] hover:border-stone-500'
+                    ? 'border-[#6D4AFF]/70 bg-[#6D4AFF]/15'
+                    : 'border-slate-700/75 bg-[#080B14]/70 hover:border-slate-500/80'
                 }`}
               >
                 <div className="flex items-start gap-3">
@@ -704,12 +700,12 @@ export default function EventForm({
                     disabled={isSubmitting}
                     aria-describedby={scheduledHintId}
                     onChange={() => handleReleaseModeChange('scheduled')}
-                    className="mt-1 h-4 w-4 shrink-0 border-stone-600 bg-[#0d0b09] text-amber-400 accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+                    className="mt-1 h-4 w-4 shrink-0 border-slate-600 bg-[#080B14] text-[#6D4AFF] accent-[#6D4AFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101525]"
                   />
                   <div className="min-w-0">
                     <label
                       htmlFor={scheduledRadioId}
-                      className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#faf7f2]"
+                      className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#F8FAFC]"
                     >
                       <svg
                         viewBox="0 0 20 20"
@@ -719,14 +715,14 @@ export default function EventForm({
                         stroke="currentColor"
                         strokeWidth="1.75"
                         aria-hidden="true"
-                        className="shrink-0 text-amber-300"
+                        className="shrink-0 text-[#22D3EE]"
                       >
                         <circle cx="10" cy="10" r="7.25" />
                         <path d="M10 6v4l2.75 1.75" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
                       Schedule release
                     </label>
-                    <p id={scheduledHintId} className="mt-1 text-xs text-stone-400">
+                    <p id={scheduledHintId} className="mt-1 text-xs text-[#94A3B8]">
                       Event stays discoverable while ticket bookings remain locked until the chosen
                       release time.
                     </p>
@@ -736,8 +732,8 @@ export default function EventForm({
             </div>
 
             {values.releaseMode === 'scheduled' && (
-              <div className="min-w-0 border-t border-amber-500/15 pt-4">
-                <label htmlFor={releaseInputId} className="block text-sm font-medium text-stone-200">
+              <div className="min-w-0 border-t border-white/[0.08] pt-4">
+                <label htmlFor={releaseInputId} className="block text-sm font-medium text-[#F8FAFC]">
                   Release date and time
                 </label>
                 <input
@@ -755,15 +751,15 @@ export default function EventForm({
                     hasReleaseInputError ? `${releaseErrorId} ${releaseHintId}` : releaseHintId
                   }
                   className={`${INPUT_CLASS_NAME} ${
-                    hasReleaseInputError ? 'border-rose-500/70' : 'border-stone-700'
+                    hasReleaseInputError ? 'border-[#FB7185]/70' : 'border-slate-700/80 hover:border-slate-500/80'
                   }`}
                 />
-                <p id={releaseHintId} className="mt-1.5 text-xs text-stone-400">
+                <p id={releaseHintId} className="mt-1.5 text-xs text-[#94A3B8]">
                   Booking opens automatically at this time and must be earlier than the event start
                   time.
                 </p>
                 {hasReleaseInputError && (
-                  <p id={releaseErrorId} className="mt-1.5 text-xs font-medium text-rose-300">
+                  <p id={releaseErrorId} className="mt-1.5 text-xs font-medium text-[#FB7185]">
                     {releaseInputError}
                   </p>
                 )}
@@ -774,25 +770,25 @@ export default function EventForm({
           {alertMessage !== null && (
             <div
               role="alert"
-              className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+              className="rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
             >
               {alertMessage}
             </div>
           )}
 
-          <div className="flex flex-col-reverse gap-3 border-t border-amber-500/15 pt-5 sm:flex-row sm:justify-end">
+          <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-5 sm:flex-row sm:justify-end">
             <button
               type="button"
               disabled={isSubmitting}
               onClick={onCancel}
-              className="inline-flex w-full items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2.5 text-sm font-semibold text-stone-200 transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              className="inline-flex w-full items-center justify-center rounded-xl border border-slate-700/80 bg-[#1C2440] px-4 py-2.5 text-sm font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#253054] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex w-full items-center justify-center rounded-lg bg-amber-400 px-5 py-2.5 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#12100e] disabled:cursor-not-allowed disabled:bg-amber-400/55 sm:w-auto"
+              className="btn-primary-gradient inline-flex w-full items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed sm:w-auto"
             >
               {isSubmitting ? submittingLabel : submitLabel}
             </button>

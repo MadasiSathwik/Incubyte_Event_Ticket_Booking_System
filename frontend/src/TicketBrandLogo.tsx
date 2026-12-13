@@ -3,7 +3,8 @@ interface TicketBrandLogoProps {
 }
 
 /**
- * Shared notched ticket emblem used consistently across authentication and customer header navigation.
+ * Shared notched ticket emblem used consistently across authentication, customer navigation,
+ * and administrator navigation surfaces.
  */
 export default function TicketBrandLogo({ size = 'md' }: TicketBrandLogoProps) {
   const dimensionClass = size === 'sm' ? 'h-8 w-8 rounded-lg' : 'h-10 w-10 rounded-xl'
@@ -13,7 +14,7 @@ export default function TicketBrandLogo({ size = 'md' }: TicketBrandLogoProps) {
     <span
       data-testid="ticket-brand-logo"
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center border border-white/15 bg-gradient-to-br from-fuchsia-500/20 via-violet-500/15 to-amber-400/20 text-amber-300 shadow-[0_8px_24px_-12px_rgba(217,70,239,0.55)] ${dimensionClass}`}
+      className={`inline-flex shrink-0 items-center justify-center border border-[#A78BFA]/35 bg-gradient-to-br from-[#6D4AFF]/30 via-[#5341CF]/25 to-[#22D3EE]/20 text-[#A78BFA] shadow-[0_8px_24px_-12px_rgba(109,74,255,0.75)] ${dimensionClass}`}
     >
       <svg
         viewBox="0 0 24 24"
@@ -31,4 +32,3 @@ export default function TicketBrandLogo({ size = 'md' }: TicketBrandLogoProps) {
     </span>
   )
 }
-

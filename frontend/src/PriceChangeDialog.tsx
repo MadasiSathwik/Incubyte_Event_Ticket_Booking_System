@@ -82,7 +82,7 @@ export default function PriceChangeDialog({
 
   return createPortal(
     <div
-      className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="cancel-backdrop-reveal fixed inset-0 z-50 flex items-center justify-center bg-[#080B14]/75 p-4 backdrop-blur-sm"
       onClick={(clickEvent) => {
         if (clickEvent.target === clickEvent.currentTarget && !isSubmitting) {
           onCancel()
@@ -96,67 +96,57 @@ export default function PriceChangeDialog({
         aria-labelledby="price-change-dialog-title"
         aria-describedby="price-change-dialog-description"
         onKeyDown={handleDialogKeyDown}
-        className="cancel-dialog-reveal w-full max-w-md rounded-2xl border border-amber-500/35 bg-[#141210] p-6 shadow-[0_32px_90px_-24px_rgba(0,0,0,0.95)]"
+        className="cancel-dialog-reveal w-full max-w-md rounded-2xl border border-[#A78BFA]/30 bg-[#161C30] p-6 shadow-[0_32px_90px_-24px_rgba(8,11,20,0.96)]"
       >
-        <p className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">
-          Price Update Required
-        </p>
+        <p className="text-xs font-semibold text-[#22D3EE]">Price Update Required</p>
         <h3
           id="price-change-dialog-title"
-          className="mt-1.5 text-xl font-extrabold tracking-tight text-[#faf7f2]"
+          className="mt-1.5 text-xl font-bold tracking-tight text-[#F8FAFC]"
         >
           Ticket price changed
         </h3>
         <p
           id="price-change-dialog-description"
-          className="mt-2 text-sm leading-relaxed text-stone-300"
+          className="mt-2 text-sm leading-relaxed text-[#A3ADC2]"
         >
-          The ticket price for <span className="font-semibold text-[#faf7f2]">{eventName}</span>{' '}
+          The ticket price for <span className="font-semibold text-[#F8FAFC]">{eventName}</span>{' '}
           changed before your booking completed. Confirm the updated total for {ticketLabel} to
           continue.
         </p>
 
-        <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-amber-500/20 bg-[#0d0b09] p-4 text-sm">
+        <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-white/[0.08] bg-[#101525] p-4 text-sm">
           <div className="col-span-2 min-w-0">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Event
-            </dt>
-            <dd className="mt-0.5 font-semibold text-[#faf7f2]">{eventName}</dd>
+            <dt className="text-xs font-medium text-[#94A3B8]">Event</dt>
+            <dd className="mt-0.5 break-words font-semibold text-[#F8FAFC]">{eventName}</dd>
           </div>
 
           <div>
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Tickets
-            </dt>
-            <dd className="mt-0.5 font-medium text-stone-200">{ticketLabel}</dd>
+            <dt className="text-xs font-medium text-[#94A3B8]">Tickets</dt>
+            <dd className="mt-0.5 font-medium text-[#F8FAFC]">{ticketLabel}</dd>
           </div>
 
           <div>
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Previous price
-            </dt>
-            <dd className="mt-0.5 font-mono text-stone-400 line-through">
+            <dt className="text-xs font-medium text-[#94A3B8]">Previous price</dt>
+            <dd className="mt-0.5 font-mono text-[#94A3B8] line-through tabular-nums">
               <span aria-hidden="true">₹</span>
               {formatIndianDecimalPrice(previousPrice)}
             </dd>
           </div>
 
-          <div className="col-span-2 flex items-baseline justify-between border-t border-amber-500/15 pt-3">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
-              Updated price
-            </dt>
-            <dd className="font-mono font-semibold text-amber-200">
+          <div className="col-span-2 flex items-baseline justify-between border-t border-white/[0.08] pt-3">
+            <dt className="text-xs font-medium text-[#94A3B8]">Updated price</dt>
+            <dd className="font-mono font-semibold text-[#A78BFA] tabular-nums">
               <span aria-hidden="true">₹</span>
               {formatIndianDecimalPrice(updatedPrice)}
             </dd>
           </div>
 
-          <div className="col-span-2 flex items-baseline justify-between border-t border-dashed border-amber-500/20 pt-3">
-            <dt className="text-[11px] font-semibold tracking-[0.16em] text-amber-300 uppercase">
-              Revised total
-            </dt>
-            <dd className="font-mono text-lg font-extrabold text-amber-300">
-              <span aria-hidden="true">₹</span>
+          <div className="col-span-2 flex items-baseline justify-between border-t border-dashed border-white/15 pt-3">
+            <dt className="text-xs font-semibold text-[#22D3EE]">Revised total</dt>
+            <dd className="font-mono text-lg font-extrabold text-[#F8FAFC] tabular-nums">
+              <span aria-hidden="true" className="text-[#A78BFA]">
+                ₹
+              </span>
               {formatIndianDecimalPrice(revisedTotal)}
             </dd>
           </div>
@@ -165,7 +155,7 @@ export default function PriceChangeDialog({
         {errorMessage !== null && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+            className="mt-4 rounded-xl border border-[#FB7185]/40 bg-[#FB7185]/10 px-3.5 py-2.5 text-sm text-[#FECDD3]"
           >
             {errorMessage}
           </div>
@@ -177,7 +167,7 @@ export default function PriceChangeDialog({
             type="button"
             disabled={isSubmitting}
             onClick={onCancel}
-            className="inline-flex items-center justify-center rounded-lg border border-stone-700 bg-transparent px-4 py-2 text-sm font-semibold text-stone-200 transition-colors duration-150 hover:border-amber-400 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-[#1C2440] px-4 py-2 text-sm font-semibold text-[#F8FAFC] transition-colors duration-150 hover:border-[#A78BFA]/55 hover:bg-[#253054] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed disabled:opacity-60"
           >
             Cancel
           </button>
@@ -185,7 +175,7 @@ export default function PriceChangeDialog({
             type="button"
             disabled={isSubmitting}
             onClick={onConfirm}
-            className="inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-[#090807] transition-colors duration-150 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141210] disabled:cursor-not-allowed disabled:bg-amber-400/55"
+            className="btn-primary-gradient inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A78BFA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C30] disabled:cursor-not-allowed"
           >
             {isSubmitting ? 'Confirming…' : 'Confirm new price'}
           </button>
@@ -195,4 +185,3 @@ export default function PriceChangeDialog({
     document.body,
   )
 }
-
