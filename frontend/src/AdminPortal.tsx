@@ -5,6 +5,7 @@ import AdminEventList, {
   type AdminEventRefreshRequest,
   type AdminEventRemovalPatch,
   type AdminEventSeatPatch,
+  type AdminEventUpdatePatch,
 } from './AdminEventList'
 import DeleteEventDialog from './DeleteEventDialog'
 import EventForm, {
@@ -64,6 +65,7 @@ const API_FIELD_MAP: Record<string, { key: keyof EventFormValues | null; label: 
   starts_at: { key: 'startsAtLocal', label: 'Start date and time' },
   ticket_price: { key: 'ticketPrice', label: 'Ticket price' },
   seats_available: { key: 'seatsAvailable', label: 'Available seats' },
+  booking_opens_at: { key: 'bookingOpensAtLocal', label: 'Release date and time' },
   seats: { key: null, label: 'Additional seats' },
 }
 
@@ -77,9 +79,13 @@ function parseApiErrorDetail(payload: EventMutationApiResponse | null): {
 
   if (typeof payload.detail === 'string') {
     const trimmed = payload.detail.trim()
+    const fieldErrors: EventFormFieldErrors = {}
+    if (/booking_opens_at/i.test(trimmed)) {
+      fieldErrors.bookingOpensAtLocal = trimmed
+    }
     return {
       summary: trimmed.length > 0 ? trimmed : null,
-      fieldErrors: {},
+      fieldErrors,
     }
   }
 
@@ -128,6 +134,9 @@ function parseApiErrorDetail(payload: EventMutationApiResponse | null): {
 }
 
 function buildEditInitialValues(event: UpcomingEvent): EventFormValues {
+  const hasScheduledRelease =
+    typeof event.booking_opens_at === 'string' && event.booking_opens_at.trim().length > 0
+
   return {
     eventCode: event.event_code,
     name: event.name,
@@ -136,6 +145,10 @@ function buildEditInitialValues(event: UpcomingEvent): EventFormValues {
     startsAtLocal: formatIsoToLocalDateTimeInput(event.starts_at),
     ticketPrice: formatDecimalPrice(event.ticket_price),
     seatsAvailable: String(event.seats_available),
+    releaseMode: hasScheduledRelease ? 'scheduled' : 'immediate',
+    bookingOpensAtLocal: hasScheduledRelease
+      ? formatIsoToLocalDateTimeInput(event.booking_opens_at!)
+      : '',
   }
 }
 
@@ -190,10 +203,12 @@ export default function AdminPortal({
   })
   const [seatPatch, setSeatPatch] = useState<AdminEventSeatPatch | null>(null)
   const [removedEventPatch, setRemovedEventPatch] = useState<AdminEventRemovalPatch | null>(null)
+  const [updatedEventPatch, setUpdatedEventPatch] = useState<AdminEventUpdatePatch | null>(null)
 
   const editorSessionCounterRef = useRef(0)
   const seatPatchSeqRef = useRef(0)
   const removalPatchSeqRef = useRef(0)
+  const updatePatchSeqRef = useRef(0)
   const submitInFlightRef = useRef(false)
   const isMountedRef = useRef(true)
   const submitAbortRef = useRef<AbortController | null>(null)
@@ -482,6 +497,21 @@ export default function AdminPortal({
           return true
         }
 
+        const isReleaseScheduleConflict =
+          isEdit &&
+          parsedError.summary !== null &&
+          /(?:release|confirmed booking)/i.test(parsedError.summary)
+        if (isReleaseScheduleConflict) {
+          setServerFieldErrors({
+            bookingOpensAtLocal:
+              'Switch to Release immediately to save other updates without scheduling a future release.',
+          })
+          setSubmitError(
+            `${parsedError.summary}. Select Release immediately to save updates while confirmed bookings exist.`,
+          )
+          return true
+        }
+
         setServerFieldErrors({ eventCode: 'Use a unique event code.' })
         setSubmitError(
           parsedError.summary !== null
@@ -497,6 +527,24 @@ export default function AdminPortal({
             ? apiBody.event_code
             : payload.event_code
         const confirmedId = typeof apiBody?.id === 'number' ? apiBody.id : targetEventId
+
+        if (isEdit && confirmedId !== null) {
+          updatePatchSeqRef.current += 1
+          setUpdatedEventPatch({
+            eventId: confirmedId,
+            event_code: confirmedCode,
+            name: payload.name,
+            venue: payload.venue,
+            category: payload.category,
+            starts_at: payload.starts_at,
+            ticket_price: payload.ticket_price,
+            seats_available: payload.seats_available,
+            ...(Object.prototype.hasOwnProperty.call(payload, 'booking_opens_at')
+              ? { booking_opens_at: payload.booking_opens_at }
+              : {}),
+            sequence: updatePatchSeqRef.current,
+          })
+        }
 
         cardActionTriggerRef.current = null
         setActiveEditor({ mode: 'closed' })
@@ -764,6 +812,7 @@ export default function AdminPortal({
           initialValues={buildEditInitialValues(activeEditor.event)}
           readOnlyFields={['seatsAvailable']}
           originalStartsAt={activeEditor.event.starts_at}
+          originalBookingOpensAt={activeEditor.event.booking_opens_at ?? null}
           preservedSeatsAvailable={activeEditor.event.seats_available}
           isSubmitting={isSubmitting}
           serverError={submitError}
@@ -791,6 +840,7 @@ export default function AdminPortal({
         refreshRequest={eventListRefresh}
         seatPatch={seatPatch}
         removedEventPatch={removedEventPatch}
+        updatedEventPatch={updatedEventPatch}
         activeCardAction={activeCardAction}
         isMutating={isSubmitting}
         onEditEvent={handleOpenEditForm}

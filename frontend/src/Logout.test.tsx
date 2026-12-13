@@ -54,7 +54,14 @@ function mockLogoutSessionFetch(options: {
       )
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      (options.role === 'admin'
+        ? new URLSearchParams(rawQuery).get('include_release') === 'true'
+        : rawQuery === '')
+    ) {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

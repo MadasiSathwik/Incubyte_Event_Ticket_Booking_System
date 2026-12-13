@@ -22,6 +22,19 @@ export interface AdminEventRemovalPatch {
   sequence: number
 }
 
+export interface AdminEventUpdatePatch {
+  eventId: number
+  event_code: string
+  name: string
+  venue: string
+  category: string
+  starts_at: string
+  ticket_price: string
+  seats_available: number
+  booking_opens_at?: string | null
+  sequence: number
+}
+
 export type AdminCardAction = {
   eventId: number
   mode: 'edit' | 'addSeats' | 'delete'
@@ -32,6 +45,7 @@ interface AdminEventListProps {
   refreshRequest: AdminEventRefreshRequest
   seatPatch: AdminEventSeatPatch | null
   removedEventPatch: AdminEventRemovalPatch | null
+  updatedEventPatch: AdminEventUpdatePatch | null
   activeCardAction: AdminCardAction | null
   isMutating: boolean
   onEditEvent: (event: UpcomingEvent, triggerElement: HTMLButtonElement) => void
@@ -45,29 +59,42 @@ type AdminEventsLoadState =
   | { status: 'loaded'; events: UpcomingEvent[] }
   | { status: 'error'; message: string }
 
-interface SeatIndicatorStyle {
+interface ReleaseIndicatorStyle {
   label: string
   badgeClass: string
   dotClass: string
 }
 
-function getSeatIndicator(seatsAvailable: number): SeatIndicatorStyle {
-  if (seatsAvailable <= 0) {
+function resolveEffectiveReleaseStatus(event: UpcomingEvent): 'scheduled' | 'released' {
+  if (event.release_status === 'scheduled' || event.release_status === 'released') {
+    return event.release_status
+  }
+  if (typeof event.booking_opens_at === 'string' && event.booking_opens_at.trim().length > 0) {
+    const opensAtMs = Date.parse(event.booking_opens_at)
+    if (!Number.isNaN(opensAtMs) && opensAtMs > Date.now()) {
+      return 'scheduled'
+    }
+  }
+  return 'released'
+}
+
+function getReleaseIndicator(event: UpcomingEvent): ReleaseIndicatorStyle {
+  if (resolveEffectiveReleaseStatus(event) === 'scheduled') {
+    return {
+      label: 'Scheduled',
+      badgeClass: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
+      dotClass: 'bg-sky-300',
+    }
+  }
+  if (event.seats_available <= 0) {
     return {
       label: 'Sold out',
       badgeClass: 'border-rose-500/40 bg-rose-950/45 text-rose-200',
       dotClass: 'bg-rose-400',
     }
   }
-  if (seatsAvailable <= 10) {
-    return {
-      label: 'Limited seats',
-      badgeClass: 'border-amber-400/50 bg-amber-400/15 text-amber-200',
-      dotClass: 'bg-amber-300',
-    }
-  }
   return {
-    label: 'Seats open',
+    label: 'Booking open',
     badgeClass: 'border-emerald-500/35 bg-emerald-950/40 text-emerald-200',
     dotClass: 'bg-emerald-400',
   }
@@ -94,7 +121,8 @@ function AdminEventCard({
   const isAddingSeats = activeMode === 'addSeats'
   const isDeleting = activeMode === 'delete'
   const isHighlighted = activeMode !== null
-  const seatIndicator = getSeatIndicator(event.seats_available)
+  const effectiveRelease = resolveEffectiveReleaseStatus(event)
+  const releaseIndicator = getReleaseIndicator(event)
 
   return (
     <li
@@ -157,13 +185,28 @@ function AdminEventCard({
               <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium text-stone-100">
                 <span>{formatAvailableSeats(event.seats_available)}</span>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${seatIndicator.badgeClass}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${releaseIndicator.badgeClass}`}
                 >
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${seatIndicator.dotClass}`} />
-                  {seatIndicator.label}
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${releaseIndicator.dotClass}`} />
+                  {releaseIndicator.label}
                 </span>
               </dd>
             </div>
+
+            {effectiveRelease === 'scheduled' &&
+              typeof event.booking_opens_at === 'string' &&
+              event.booking_opens_at.trim().length > 0 && (
+                <div className="min-w-0 sm:col-span-2">
+                  <dt className="text-[11px] font-semibold tracking-[0.16em] text-stone-400 uppercase">
+                    Booking opens
+                  </dt>
+                  <dd className="mt-1 font-medium text-sky-200">
+                    <time dateTime={event.booking_opens_at}>
+                      {formatLocalDateTime(event.booking_opens_at)}
+                    </time>
+                  </dd>
+                </div>
+              )}
           </dl>
         </div>
 
@@ -225,6 +268,7 @@ export default function AdminEventList({
   refreshRequest,
   seatPatch,
   removedEventPatch,
+  updatedEventPatch,
   activeCardAction,
   isMutating,
   onEditEvent,
@@ -242,6 +286,7 @@ export default function AdminEventList({
   const previousRetryRef = useRef(0)
   const lastAppliedPatchSeqRef = useRef(0)
   const lastAppliedRemovalSeqRef = useRef(0)
+  const lastAppliedUpdateSeqRef = useRef(0)
 
   useEffect(() => {
     if (seatPatch === null || seatPatch.sequence === lastAppliedPatchSeqRef.current) {
@@ -283,6 +328,60 @@ export default function AdminEventList({
   }, [removedEventPatch])
 
   useEffect(() => {
+    if (
+      updatedEventPatch === null ||
+      updatedEventPatch.sequence === lastAppliedUpdateSeqRef.current
+    ) {
+      return
+    }
+    lastAppliedUpdateSeqRef.current = updatedEventPatch.sequence
+    setState((prev) => {
+      if (prev.status !== 'loaded') {
+        return prev
+      }
+      return {
+        status: 'loaded',
+        events: prev.events.map((item) => {
+          if (item.id !== updatedEventPatch.eventId) {
+            return item
+          }
+          const hasUpdatedRelease = Object.prototype.hasOwnProperty.call(
+            updatedEventPatch,
+            'booking_opens_at',
+          )
+          const nextBookingOpensAt = hasUpdatedRelease
+            ? (updatedEventPatch.booking_opens_at ?? null)
+            : item.booking_opens_at
+          const nextReleaseStatus = hasUpdatedRelease
+            ? resolveEffectiveReleaseStatus({
+                ...item,
+                release_status: undefined,
+                booking_opens_at: nextBookingOpensAt,
+              })
+            : item.release_status
+
+          return {
+            ...item,
+            event_code: updatedEventPatch.event_code,
+            name: updatedEventPatch.name,
+            venue: updatedEventPatch.venue,
+            category: updatedEventPatch.category,
+            starts_at: updatedEventPatch.starts_at,
+            ticket_price: updatedEventPatch.ticket_price,
+            seats_available: updatedEventPatch.seats_available,
+            ...(hasUpdatedRelease
+              ? {
+                  booking_opens_at: nextBookingOpensAt,
+                  release_status: nextReleaseStatus,
+                }
+              : {}),
+          }
+        }),
+      }
+    })
+  }, [updatedEventPatch])
+
+  useEffect(() => {
     const tokenChanged = previousTokenRef.current !== accessToken
     previousTokenRef.current = accessToken
 
@@ -321,7 +420,7 @@ export default function AdminEventList({
       }
 
       try {
-        const response = await fetch('/api/events', {
+        const response = await fetch('/api/events?include_release=true', {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${accessToken}`,

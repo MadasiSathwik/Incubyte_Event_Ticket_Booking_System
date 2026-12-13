@@ -805,6 +805,7 @@ function mockRoleSessionFetch(options: {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
     const method = (init?.method ?? 'GET').toUpperCase()
 
     if (requestUrl === '/api/auth/login' && method === 'POST') {
@@ -827,7 +828,13 @@ function mockRoleSessionFetch(options: {
       )
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      (options.role === 'admin'
+        ? new URLSearchParams(rawQuery).get('include_release') === 'true'
+        : rawQuery === '')
+    ) {
       return new Response(JSON.stringify(options.events), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1181,7 +1188,7 @@ test('admin views existing upcoming events and details inside the Admin Portal',
     ).toBeTruthy()
     expectStartDateDisplayed(techContainer, techEvent.starts_at)
 
-    const eventsCalls = findRequestCalls(fetchMock, '/api/events', 'GET')
+    const eventsCalls = findRequestCalls(fetchMock, '/api/events?include_release=true', 'GET')
     expect(eventsCalls.length).toBeGreaterThanOrEqual(1)
     for (const [, eventsOptions] of eventsCalls) {
       expect(new Headers(eventsOptions?.headers).get('authorization')).toBe(`Bearer ${accessToken}`)
@@ -1211,6 +1218,7 @@ test('admin edits an existing upcoming event from the Admin Portal and sees upda
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const requestUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+    const [requestPathname, rawQuery = ''] = requestUrl.split('?')
     const method = (init?.method ?? 'GET').toUpperCase()
 
     if (requestUrl === '/api/auth/login' && method === 'POST') {
@@ -1230,7 +1238,11 @@ test('admin edits an existing upcoming event from the Admin Portal and sees upda
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestPathname === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(rawQuery).get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([currentEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1422,7 +1434,11 @@ test('admin adds seats to an existing upcoming event from the Admin Portal and s
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestUrl.split('?')[0] === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(requestUrl.split('?')[1] ?? '').get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([currentEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1583,7 +1599,11 @@ test('admin deletes an existing upcoming event from the Admin Portal after confi
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestUrl.split('?')[0] === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(requestUrl.split('?')[1] ?? '').get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify(currentEvents), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1713,7 +1733,11 @@ test('neither dashboard renders while GET /api/auth/me is still pending', async 
       return deferredProfile.promise
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestUrl.split('?')[0] === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(requestUrl.split('?')[1] ?? '').get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1834,7 +1858,11 @@ test('admin opens All Bookings and views read-only customer booking records with
       })
     }
 
-    if (requestUrl === '/api/events' && method === 'GET') {
+    if (
+      requestUrl.split('?')[0] === '/api/events' &&
+      method === 'GET' &&
+      new URLSearchParams(requestUrl.split('?')[1] ?? '').get('include_release') === 'true'
+    ) {
       return new Response(JSON.stringify([jazzEvent]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

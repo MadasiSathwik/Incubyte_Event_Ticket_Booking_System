@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 
+export type TicketReleaseMode = 'immediate' | 'scheduled'
+
 export interface EventFormValues {
   eventCode: string
   name: string
@@ -8,6 +10,8 @@ export interface EventFormValues {
   startsAtLocal: string
   ticketPrice: string
   seatsAvailable: string
+  releaseMode: TicketReleaseMode
+  bookingOpensAtLocal: string
 }
 
 export interface EventSubmissionPayload {
@@ -18,6 +22,7 @@ export interface EventSubmissionPayload {
   starts_at: string
   ticket_price: string
   seats_available: number
+  booking_opens_at?: string | null
 }
 
 export type EventFormFieldErrors = Partial<Record<keyof EventFormValues, string>>
@@ -31,6 +36,7 @@ interface EventFormProps {
   initialValues?: Partial<EventFormValues>
   readOnlyFields?: ReadonlyArray<keyof EventFormValues>
   originalStartsAt?: string
+  originalBookingOpensAt?: string | null
   preservedSeatsAvailable?: number
   isSubmitting: boolean
   serverError: string | null
@@ -61,6 +67,8 @@ const DEFAULT_VALUES: EventFormValues = {
   startsAtLocal: '',
   ticketPrice: '',
   seatsAvailable: '',
+  releaseMode: 'immediate',
+  bookingOpensAtLocal: '',
 }
 
 const MAX_TICKET_PRICE_MINOR_UNITS = 9223372036854775807n
@@ -129,15 +137,21 @@ const INPUT_CLASS_NAME =
 
 function parseLocalDateTimeToUtc(
   rawValue: string,
-): { isoUtc: string } | { error: string } {
+  options: {
+    requiredMessage: string
+    invalidMessage: string
+    requireFuture?: boolean
+    futureMessage?: string
+  },
+): { isoUtc: string; timestampMs: number } | { error: string } {
   const trimmed = rawValue.trim()
   if (trimmed.length === 0) {
-    return { error: 'Start date and time is required.' }
+    return { error: options.requiredMessage }
   }
 
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed)
   if (match === null) {
-    return { error: 'Enter a valid start date and time.' }
+    return { error: options.invalidMessage }
   }
 
   const year = Number(match[1])
@@ -148,8 +162,9 @@ function parseLocalDateTimeToUtc(
   const seconds = match[6] !== undefined ? Number(match[6]) : 0
 
   const parsed = new Date(year, month - 1, day, hours, minutes, seconds, 0)
+  const timestampMs = parsed.getTime()
   if (
-    Number.isNaN(parsed.getTime()) ||
+    Number.isNaN(timestampMs) ||
     parsed.getFullYear() !== year ||
     parsed.getMonth() !== month - 1 ||
     parsed.getDate() !== day ||
@@ -157,31 +172,38 @@ function parseLocalDateTimeToUtc(
     parsed.getMinutes() !== minutes ||
     parsed.getSeconds() !== seconds
   ) {
-    return { error: 'Enter a valid start date and time.' }
+    return { error: options.invalidMessage }
   }
 
-  if (parsed.getTime() <= Date.now()) {
-    return { error: 'Start date and time must be in the future.' }
+  if (options.requireFuture && timestampMs <= Date.now()) {
+    return { error: options.futureMessage ?? options.invalidMessage }
   }
 
-  return { isoUtc: parsed.toISOString() }
+  return { isoUtc: parsed.toISOString(), timestampMs }
 }
 
-function resolveUnchangedStartTimeUtc(originalStartsAt: string): { isoUtc: string } | { error: string } {
-  const timestamp = Date.parse(originalStartsAt)
-  if (Number.isNaN(timestamp)) {
-    return { error: 'Enter a valid start date and time.' }
+function resolveUnchangedTimestampUtc(
+  originalIso: string,
+  options: {
+    invalidMessage: string
+    requireFuture?: boolean
+    futureMessage?: string
+  },
+): { isoUtc: string; timestampMs: number } | { error: string } {
+  const timestampMs = Date.parse(originalIso)
+  if (Number.isNaN(timestampMs)) {
+    return { error: options.invalidMessage }
   }
 
-  if (timestamp <= Date.now()) {
-    return { error: 'Start date and time must be in the future.' }
+  if (options.requireFuture && timestampMs <= Date.now()) {
+    return { error: options.futureMessage ?? options.invalidMessage }
   }
 
-  if (/(?:Z|[+-]00:00)$/i.test(originalStartsAt)) {
-    return { isoUtc: originalStartsAt }
+  if (/(?:Z|[+-]00:00)$/i.test(originalIso)) {
+    return { isoUtc: originalIso, timestampMs }
   }
 
-  return { isoUtc: new Date(timestamp).toISOString() }
+  return { isoUtc: new Date(timestampMs).toISOString(), timestampMs }
 }
 
 function parseTicketPrice(rawValue: string): { value: string } | { error: string } {
@@ -237,8 +259,11 @@ function parseSeatsAvailable(rawValue: string): { value: number } | { error: str
 function validateAndBuildPayload(
   values: EventFormValues,
   options: {
+    isEdit: boolean
     preserveOriginalStartsAt: boolean
     originalStartsAt?: string
+    preserveOriginalBookingOpensAt: boolean
+    originalBookingOpensAt?: string | null
     preservedSeatsAvailable?: number
   },
 ): {
@@ -269,10 +294,52 @@ function validateAndBuildPayload(
 
   const startsAtResult =
     options.preserveOriginalStartsAt && options.originalStartsAt !== undefined
-      ? resolveUnchangedStartTimeUtc(options.originalStartsAt)
-      : parseLocalDateTimeToUtc(values.startsAtLocal)
+      ? resolveUnchangedTimestampUtc(options.originalStartsAt, {
+          invalidMessage: 'Enter a valid start date and time.',
+          requireFuture: true,
+          futureMessage: 'Start date and time must be in the future.',
+        })
+      : parseLocalDateTimeToUtc(values.startsAtLocal, {
+          requiredMessage: 'Start date and time is required.',
+          invalidMessage: 'Enter a valid start date and time.',
+          requireFuture: true,
+          futureMessage: 'Start date and time must be in the future.',
+        })
   if ('error' in startsAtResult) {
     errors.startsAtLocal = startsAtResult.error
+  }
+
+  let resolvedBookingOpensAt: string | null | undefined = undefined
+  if (values.releaseMode === 'scheduled') {
+    const releaseResult =
+      options.preserveOriginalBookingOpensAt &&
+      options.originalBookingOpensAt !== undefined &&
+      options.originalBookingOpensAt !== null
+        ? resolveUnchangedTimestampUtc(options.originalBookingOpensAt, {
+            invalidMessage: 'Enter a valid release date and time.',
+          })
+        : parseLocalDateTimeToUtc(values.bookingOpensAtLocal, {
+            requiredMessage: 'Release date and time is required when scheduling a ticket release.',
+            invalidMessage: 'Enter a valid release date and time.',
+          })
+
+    if ('error' in releaseResult) {
+      errors.bookingOpensAtLocal = releaseResult.error
+    } else if (
+      !('error' in startsAtResult) &&
+      releaseResult.timestampMs >= startsAtResult.timestampMs
+    ) {
+      errors.bookingOpensAtLocal =
+        'Release date and time must be earlier than the event start date and time.'
+    } else if (!options.preserveOriginalBookingOpensAt) {
+      resolvedBookingOpensAt = releaseResult.isoUtc
+    }
+  } else if (
+    options.isEdit &&
+    options.originalBookingOpensAt !== undefined &&
+    options.originalBookingOpensAt !== null
+  ) {
+    resolvedBookingOpensAt = null
   }
 
   const ticketPriceResult = parseTicketPrice(values.ticketPrice)
@@ -300,17 +367,22 @@ function validateAndBuildPayload(
     return { errors }
   }
 
+  const payload: EventSubmissionPayload = {
+    event_code: eventCode,
+    name,
+    venue,
+    category,
+    starts_at: startsAtResult.isoUtc,
+    ticket_price: ticketPriceResult.value,
+    seats_available: seatsResult.value,
+  }
+  if (resolvedBookingOpensAt !== undefined) {
+    payload.booking_opens_at = resolvedBookingOpensAt
+  }
+
   return {
     errors,
-    payload: {
-      event_code: eventCode,
-      name,
-      venue,
-      category,
-      starts_at: startsAtResult.isoUtc,
-      ticket_price: ticketPriceResult.value,
-      seats_available: seatsResult.value,
-    },
+    payload,
   }
 }
 
@@ -323,6 +395,7 @@ export default function EventForm({
   initialValues,
   readOnlyFields,
   originalStartsAt,
+  originalBookingOpensAt,
   preservedSeatsAvailable,
   isSubmitting,
   serverError,
@@ -336,11 +409,16 @@ export default function EventForm({
   const firstInputRef = useRef<HTMLInputElement>(null)
 
   const initialStartsAtLocal = initialValues?.startsAtLocal ?? DEFAULT_VALUES.startsAtLocal
+  const initialReleaseMode = initialValues?.releaseMode ?? DEFAULT_VALUES.releaseMode
+  const initialBookingOpensAtLocal =
+    initialValues?.bookingOpensAtLocal ?? DEFAULT_VALUES.bookingOpensAtLocal
+
   const [values, setValues] = useState<EventFormValues>(() => ({
     ...DEFAULT_VALUES,
     ...initialValues,
   }))
   const [hasModifiedStartsAt, setHasModifiedStartsAt] = useState(false)
+  const [hasModifiedReleaseTime, setHasModifiedReleaseTime] = useState(false)
   const [clientErrors, setClientErrors] = useState<EventFormFieldErrors>({})
 
   useEffect(() => {
@@ -348,6 +426,23 @@ export default function EventForm({
   }, [])
 
   const readOnlySet = new Set<keyof EventFormValues>(readOnlyFields ?? [])
+
+  function clearFieldErrors(keys: ReadonlyArray<keyof EventFormValues>) {
+    setClientErrors((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const key of keys) {
+        if (key in next) {
+          delete next[key]
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+    for (const key of keys) {
+      onClearServerError?.(key)
+    }
+  }
 
   function handleFieldChange(fieldKey: keyof EventFormValues, nextValue: string) {
     if (isSubmitting || readOnlySet.has(fieldKey)) {
@@ -357,23 +452,36 @@ export default function EventForm({
     if (fieldKey === 'startsAtLocal' && nextValue !== initialStartsAtLocal) {
       setHasModifiedStartsAt(true)
     }
+    if (fieldKey === 'bookingOpensAtLocal' && nextValue !== initialBookingOpensAtLocal) {
+      setHasModifiedReleaseTime(true)
+    }
 
     setValues((prev) => ({
       ...prev,
       [fieldKey]: nextValue,
     }))
 
-    setClientErrors((prev) => {
-      if (!(fieldKey in prev)) {
-        return prev
-      }
-      const next = { ...prev }
-      delete next[fieldKey]
-      return next
-    })
-
-    onClearServerError?.(fieldKey)
+    clearFieldErrors([fieldKey])
   }
+
+  function handleReleaseModeChange(nextMode: TicketReleaseMode) {
+    if (isSubmitting) {
+      return
+    }
+
+    setValues((prev) => ({
+      ...prev,
+      releaseMode: nextMode,
+    }))
+
+    clearFieldErrors(['releaseMode', 'bookingOpensAtLocal'])
+  }
+
+  const orderedErrorKeys: ReadonlyArray<keyof EventFormValues> = [
+    ...EVENT_FIELDS.map((field) => field.key),
+    'releaseMode',
+    'bookingOpensAtLocal',
+  ]
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -381,25 +489,39 @@ export default function EventForm({
       return
     }
 
+    const isEdit = originalStartsAt !== undefined
     const preserveOriginalStartsAt =
       originalStartsAt !== undefined &&
       !hasModifiedStartsAt &&
       values.startsAtLocal === initialStartsAtLocal
 
+    const preserveOriginalBookingOpensAt =
+      isEdit &&
+      initialReleaseMode === 'scheduled' &&
+      values.releaseMode === 'scheduled' &&
+      originalBookingOpensAt !== undefined &&
+      originalBookingOpensAt !== null &&
+      !hasModifiedReleaseTime &&
+      values.bookingOpensAtLocal === initialBookingOpensAtLocal
+
     const result = validateAndBuildPayload(values, {
+      isEdit,
       preserveOriginalStartsAt,
       originalStartsAt,
+      preserveOriginalBookingOpensAt,
+      originalBookingOpensAt,
       preservedSeatsAvailable,
     })
     setClientErrors(result.errors)
 
     if (result.payload === undefined) {
-      const firstInvalidField = EVENT_FIELDS.find((field) => field.key in result.errors)
-      if (firstInvalidField !== undefined) {
-        const invalidElement = document.getElementById(
-          `${formInstanceId}-${firstInvalidField.key}`,
-        )
-        invalidElement?.focus()
+      const firstInvalidKey = orderedErrorKeys.find((key) => key in result.errors)
+      if (firstInvalidKey !== undefined) {
+        const elementId =
+          firstInvalidKey === 'releaseMode'
+            ? `${formInstanceId}-releaseMode-${values.releaseMode}`
+            : `${formInstanceId}-${firstInvalidKey}`
+        document.getElementById(elementId)?.focus()
       }
       return
     }
@@ -411,11 +533,21 @@ export default function EventForm({
     ...serverFieldErrors,
     ...clientErrors,
   }
-  const validationMessages = EVENT_FIELDS.map((field) => clientErrors[field.key]).filter(
-    (message): message is string => message !== undefined,
-  )
+  const validationMessages = orderedErrorKeys
+    .map((key) => clientErrors[key])
+    .filter((message): message is string => message !== undefined)
   const alertMessage =
     validationMessages.length > 0 ? validationMessages.join(' ') : serverError
+
+  const immediateRadioId = `${formInstanceId}-releaseMode-immediate`
+  const scheduledRadioId = `${formInstanceId}-releaseMode-scheduled`
+  const immediateHintId = `${immediateRadioId}-hint`
+  const scheduledHintId = `${scheduledRadioId}-hint`
+  const releaseInputId = `${formInstanceId}-bookingOpensAtLocal`
+  const releaseHintId = `${releaseInputId}-hint`
+  const releaseErrorId = `${releaseInputId}-error`
+  const releaseInputError = mergedFieldErrors.bookingOpensAtLocal
+  const hasReleaseInputError = releaseInputError !== undefined
 
   return (
     <div className="admin-form-reveal relative overflow-hidden rounded-2xl border border-amber-500/25 bg-[#12100e] p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.9)] sm:p-8">
@@ -496,6 +628,148 @@ export default function EventForm({
               )
             })}
           </div>
+
+          <fieldset className="space-y-4 rounded-xl border border-amber-500/20 bg-[#0d0b09]/70 p-4 sm:p-5">
+            <legend className="px-1.5 text-sm font-semibold tracking-wide text-amber-200">
+              Ticket release
+            </legend>
+            <p className="text-xs leading-relaxed text-stone-400">
+              Choose whether customers can book tickets immediately upon publishing or wait until a
+              scheduled local release time (saved in UTC).
+            </p>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div
+                className={`rounded-xl border p-3.5 transition-colors duration-150 motion-reduce:transition-none ${
+                  values.releaseMode === 'immediate'
+                    ? 'border-amber-400/65 bg-amber-400/10'
+                    : 'border-stone-700/80 bg-[#0d0b09] hover:border-stone-500'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    id={immediateRadioId}
+                    name={`${formInstanceId}-releaseMode`}
+                    type="radio"
+                    value="immediate"
+                    checked={values.releaseMode === 'immediate'}
+                    disabled={isSubmitting}
+                    aria-describedby={immediateHintId}
+                    onChange={() => handleReleaseModeChange('immediate')}
+                    className="mt-1 h-4 w-4 shrink-0 border-stone-600 bg-[#0d0b09] text-amber-400 accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+                  />
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={immediateRadioId}
+                      className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#faf7f2]"
+                    >
+                      <svg
+                        viewBox="0 0 20 20"
+                        width="15"
+                        height="15"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        aria-hidden="true"
+                        className="shrink-0 text-amber-300"
+                      >
+                        <path
+                          d="M11.5 2.5 4.5 11h5l-1 6.5 7-8.5h-5l1-6.5Z"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      Release immediately
+                    </label>
+                    <p id={immediateHintId} className="mt-1 text-xs text-stone-400">
+                      Customers can start booking right away as soon as seats are available.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl border p-3.5 transition-colors duration-150 motion-reduce:transition-none ${
+                  values.releaseMode === 'scheduled'
+                    ? 'border-amber-400/65 bg-amber-400/10'
+                    : 'border-stone-700/80 bg-[#0d0b09] hover:border-stone-500'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    id={scheduledRadioId}
+                    name={`${formInstanceId}-releaseMode`}
+                    type="radio"
+                    value="scheduled"
+                    checked={values.releaseMode === 'scheduled'}
+                    disabled={isSubmitting}
+                    aria-describedby={scheduledHintId}
+                    onChange={() => handleReleaseModeChange('scheduled')}
+                    className="mt-1 h-4 w-4 shrink-0 border-stone-600 bg-[#0d0b09] text-amber-400 accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d0b09]"
+                  />
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={scheduledRadioId}
+                      className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#faf7f2]"
+                    >
+                      <svg
+                        viewBox="0 0 20 20"
+                        width="15"
+                        height="15"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        aria-hidden="true"
+                        className="shrink-0 text-amber-300"
+                      >
+                        <circle cx="10" cy="10" r="7.25" />
+                        <path d="M10 6v4l2.75 1.75" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      Schedule release
+                    </label>
+                    <p id={scheduledHintId} className="mt-1 text-xs text-stone-400">
+                      Event stays discoverable while ticket bookings remain locked until the chosen
+                      release time.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {values.releaseMode === 'scheduled' && (
+              <div className="min-w-0 border-t border-amber-500/15 pt-4">
+                <label htmlFor={releaseInputId} className="block text-sm font-medium text-stone-200">
+                  Release date and time
+                </label>
+                <input
+                  id={releaseInputId}
+                  name="booking_opens_at"
+                  type="datetime-local"
+                  required
+                  value={values.bookingOpensAtLocal}
+                  onChange={(changeEvent) =>
+                    handleFieldChange('bookingOpensAtLocal', changeEvent.target.value)
+                  }
+                  readOnly={isSubmitting}
+                  aria-invalid={hasReleaseInputError ? true : undefined}
+                  aria-describedby={
+                    hasReleaseInputError ? `${releaseErrorId} ${releaseHintId}` : releaseHintId
+                  }
+                  className={`${INPUT_CLASS_NAME} ${
+                    hasReleaseInputError ? 'border-rose-500/70' : 'border-stone-700'
+                  }`}
+                />
+                <p id={releaseHintId} className="mt-1.5 text-xs text-stone-400">
+                  Booking opens automatically at this time and must be earlier than the event start
+                  time.
+                </p>
+                {hasReleaseInputError && (
+                  <p id={releaseErrorId} className="mt-1.5 text-xs font-medium text-rose-300">
+                    {releaseInputError}
+                  </p>
+                )}
+              </div>
+            )}
+          </fieldset>
 
           {alertMessage !== null && (
             <div

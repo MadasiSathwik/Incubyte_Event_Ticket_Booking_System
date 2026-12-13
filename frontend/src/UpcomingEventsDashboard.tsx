@@ -14,6 +14,8 @@ import {
 } from './bookingIdempotency'
 import { calculateBookingTotalDecimal, formatDecimalPrice } from './formatting'
 
+export type EventReleaseStatus = 'scheduled' | 'released'
+
 export interface UpcomingEvent {
   id: number
   event_code: string
@@ -23,6 +25,8 @@ export interface UpcomingEvent {
   starts_at: string
   ticket_price: string | number
   seats_available: number
+  booking_opens_at?: string | null
+  release_status?: EventReleaseStatus
 }
 
 interface UpcomingEventsDashboardProps {
@@ -137,6 +141,15 @@ export function isUpcomingEvent(value: unknown): value is UpcomingEvent {
     return false
   }
   const candidate = value as Record<string, unknown>
+  const hasValidBookingOpensAt =
+    candidate.booking_opens_at === undefined ||
+    candidate.booking_opens_at === null ||
+    typeof candidate.booking_opens_at === 'string'
+  const hasValidReleaseStatus =
+    candidate.release_status === undefined ||
+    candidate.release_status === 'scheduled' ||
+    candidate.release_status === 'released'
+
   return (
     typeof candidate.id === 'number' &&
     typeof candidate.event_code === 'string' &&
@@ -145,7 +158,9 @@ export function isUpcomingEvent(value: unknown): value is UpcomingEvent {
     typeof candidate.category === 'string' &&
     typeof candidate.starts_at === 'string' &&
     (typeof candidate.ticket_price === 'string' || typeof candidate.ticket_price === 'number') &&
-    typeof candidate.seats_available === 'number'
+    typeof candidate.seats_available === 'number' &&
+    hasValidBookingOpensAt &&
+    hasValidReleaseStatus
   )
 }
 

@@ -785,11 +785,15 @@ test('11. changing the scheduled release timestamp submits the revised UTC value
       new Date(revisedLocalRelease).getTime(),
     )
 
-    const updatedCard = (
-      await within(adminSection).findByText('Indie Rock Showcase')
-    ).closest<HTMLElement>('li, article, tr')
-    expect(updatedCard).not.toBeNull()
-    expect(within(updatedCard!).getByText(formatLocalDateTime(revisedReleaseIso))).toBeTruthy()
+    await waitFor(() => {
+      expect(findApiCalls(fetchMock, '/api/events', 'GET').length).toBeGreaterThanOrEqual(2)
+      const updatedCard = within(adminSection)
+        .getByText('Indie Rock Showcase')
+        .closest<HTMLElement>('li, article, tr')
+      expect(updatedCard).not.toBeNull()
+      expect(within(updatedCard!).getByText(formatLocalDateTime(revisedReleaseIso))).toBeTruthy()
+      expect(within(updatedCard!).queryByText(formatLocalDateTime(initialReleaseIso))).toBeNull()
+    })
   } finally {
     fetchMock.mockRestore()
   }
@@ -1043,4 +1047,3 @@ test('15. existing admin create, edit, add seats, and delete workflows remain in
     fetchMock.mockRestore()
   }
 })
-
