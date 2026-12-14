@@ -4,6 +4,11 @@
 
 A full-stack ticket booking application for the Incubyte Software Craftsperson assessment. Customers discover upcoming events, reserve available tickets, and manage their bookings. Administrators maintain the catalogue, schedule ticket releases, and review booking history. SQLite persists accounts, sessions, events, and bookings.
 
+Admin Mail:
+madasisathwik2005@gmail.com
+Password:
+Sathwik@02#
+
 ## Features
 
 | Customer | Administrator |
